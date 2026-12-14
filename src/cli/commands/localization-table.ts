@@ -1,175 +1,40 @@
 import type { Command } from 'commander';
 import { readFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import password from '@inquirer/password';
 import { CredentialStore, deepseekCredential, validateKey } from '../../auth/credentials.js';
 import { AppError } from '../../core/errors.js';
-import { studioTableReadLuau, studioTableWriteLuau } from '../../localization/studio-table.js';
-import { CHINESE_LOCALE, parseTablePatch, parseTableSnapshot, tableLocales, tableTarget, translateTable, type TablePatch } from '../../localization/table.js';
-import { checkTranslation, DeepSeekClient, TranslationCache, readDeepSeekConfig, writeDeepSeekConfig } from '../../translation/deepseek.js';
-import { withStudioEdit } from '../../studio/mcp.js';
+import { SUPPORTED_LANGUAGE_CODES } from '../../localization/languages.js';
+import { DeepSeekClient, readDeepSeekConfig, writeDeepSeekConfig } from '../../translation/deepseek.js';
 import { LocalStore, defaultHome } from '../../storage/store.js';
-import { clean, emit } from '../output.js';
+import { emit } from '../output.js';
 
-const TABLE_NAME = 'GameTranslations';
+const agentInstruction = `# Roblox 游戏内本地化
 
-async function readJson(path: string): Promise<unknown> {
-  try { return JSON.parse((await readFile(resolve(path), 'utf8')).replace(/^\uFEFF/, '')); }
-  catch { throw new AppError('ARGUMENT_ERROR', 'Cannot read the input file as UTF-8 JSON.'); }
-}
+缺少以下实例时自动创建：
 
-function receipt(value: unknown) {
-  if (!value || typeof value !== 'object' || !('status' in value) ||
-      !['preview', 'verified', 'conflict'].includes(String(value.status))) {
-    throw new AppError('INVALID_RESPONSE', 'Studio returned no write receipt.');
-  }
-  return value as { status: string; updatedValues?: number; conflicts?: unknown[]; readbackOnly?: boolean };
-}
+- game.LocalizationService.GameTranslations（LocalizationTable）：唯一文案数据源，SourceLocaleId 为 en-us。
+- game.ReplicatedStorage.Localization（ModuleScript）：统一取文接口 T(key, args?)。WaitForChild 获取内置表，缓存 GetTranslator 返回的 Translator，通过 FormatByKey 取文。客户端使用 RobloxLocaleId，服务端默认英文，缺译回退英文，缺 Key 警告。
 
-async function readback(patch: TablePatch, signal: AbortSignal): Promise<boolean> {
-  return withStudioEdit(patch.placeId, signal, async execute => {
-    const current = parseTableSnapshot(await execute(studioTableReadLuau(patch, {
-      sources: [...new Set(patch.entries.map(row => row.source))],
-    })));
-    return patch.entries.every(row => {
-      const observed = current.entries.find(entry => entry.key === row.key && entry.source === row.source && entry.context === row.context);
-      return Object.entries(row.values).every(([code, text]) => observed?.values[code] === text);
-    });
-  });
-}
+开发规范：
+- 所有玩家可见文案通过 Key 获取，禁止硬编码，排除玩家名、用户输入等无需翻译的内容。
+- Key 唯一、稳定、有语义，Source 为英文，主 Agent 维护简中。
+- 动态文案使用完整模板，参数依次为 {a}、{b}，整数用 {a:int}。
+- 调用示例：T("ShopBuy")、T("RewardCoins", {a = 100})。
 
-async function applyPatch(execute: (code: string) => Promise<unknown>, patch: TablePatch, dryRun: boolean, signal: AbortSignal) {
-  try { return receipt(await execute(studioTableWriteLuau(patch, dryRun))); }
-  catch (error) {
-    if (dryRun || !(error instanceof AppError) || !['TIMEOUT', 'NETWORK_ERROR', 'INVALID_RESPONSE'].includes(error.code)) throw error;
-    try {
-      if (await readback(patch, signal)) return { status: 'verified', readbackOnly: true };
-    } catch (recovery) {
-      if (recovery instanceof AppError && recovery.code === 'CANCELLED') throw recovery;
-    }
-    throw new AppError(error.code, `Studio write could not be confirmed. Read the table before retrying. ${error.message}`);
-  }
-}
-
-const conflictWarning = [{ code: 'STUDIO_CONFLICT', message: 'A translation changed in Studio. Refresh the affected entries before retrying.' }];
+翻译规范：
+- 目标语言：${SUPPORTED_LANGUAGE_CODES.filter(code => code !== 'en').join('、')}。
+- 新增或修改文案时同步更新受影响的译文，保留无关内容。
+- 批量翻译优先派遣低成本、快速 Sub-agent 并行处理，主 Agent 校验并统一写入。
+- 译文简短自然，结合中英文理解语义，沿用项目术语，保留参数、富文本和换行。
+- 完成后检查硬编码、缺失 Key 和缺译，回读验证并报告改动。`;
 
 export function registerLocalizationTable(program: Command, localization: Command, signal: AbortSignal): void {
   const json = () => Boolean(program.opts().json);
   const home = () => resolve(program.opts().home ?? defaultHome());
-  const table = localization.command('table').description('Manage Studio LocalizationService.GameTranslations through official Studio MCP');
-  const studioCommand = (name: string) => table.command(name).requiredOption('--place <id>', 'Studio edit Place ID');
-
-  studioCommand('read').description('Read translations or coverage from Studio')
-    .option('--source <text...>', 'Match exact English sources and include their entries')
-    .option('--locale <code>', 'Return only one translation language for exact-source matches')
-    .option('--missing', 'Include entries with missing translations')
-    .option('--locales <code...>', 'Locales to check (defaults to the 17 supported translation languages)')
-    .action(async options => {
-      if (options.locale && (!options.source || options.missing || options.locales)) {
-        throw new AppError('ARGUMENT_ERROR', '--locale requires --source and cannot be combined with --missing or --locales.');
-      }
-      const target = tableTarget(options.place, TABLE_NAME);
-      const code = studioTableReadLuau(target, { sources: options.source, missing: options.missing, locales: options.locale ? [options.locale] : options.locales });
-      const result = await withStudioEdit(target.placeId, signal, async execute => {
-        const response = await execute(code);
-        const snapshot = parseTableSnapshot(response);
-        return {
-          ...(response as object), ...snapshot,
-          entries: snapshot.entries.map(entry => options.locale ? {
-            ...entry, values: entry.values[options.locale] === undefined ? {} : { [options.locale]: entry.values[options.locale] },
-          } : entry),
-        } as typeof snapshot & { total: number; matching: number; missingEntries: number; notFound: string[]; missingByLocale: Record<string, number> };
-      });
-      const lines = [`${result.matching}/${result.total} entries. ${result.missingEntries} with missing translations.`];
-      for (const row of result.entries) {
-        const values = Object.entries(row.values).map(([code, text]) => `${code} ${clean(text)}`);
-        lines.push(`${clean(row.source)}${row.key || row.context ? ` [${clean(row.key)} / ${clean(row.context)}]` : ''}${values.length ? `\n  ${values.join('\n  ')}` : ''}`);
-      }
-      if (result.notFound.length) lines.push(`Not found: ${result.notFound.map(clean).join(', ')}`);
-      const missing = Object.entries(result.missingByLocale).filter(([, count]) => count);
-      if (missing.length) lines.push(`Missing by locale: ${missing.map(([code, count]) => `${code} ${count}`).join(', ')}`);
-      emit(result, json(), lines.join('\n'));
-    });
-
-  studioCommand('write').description('Apply a guarded translation update and verify it in Studio')
-    .option('--file <json>', 'Batch patch with source, values and expected old values')
-    .option('--source <text>', 'Exact English source for a single translation update')
-    .option('--locale <code>', 'Language for a single translation update')
-    .option('--text <text>', 'New translation for a single update')
-    .option('--dry-run', 'Check conflicts and count changes in Studio')
-    .action(async options => {
-      const target = tableTarget(options.place, TABLE_NAME);
-      const single = [options.source, options.locale, options.text];
-      if (options.file ? single.some(value => value !== undefined) : single.some(value => value === undefined)) {
-        throw new AppError('ARGUMENT_ERROR', 'Use either --file or all of --source, --locale and --text.');
-      }
-      const batch = options.file ? parseTablePatch(await readJson(options.file), target) : undefined;
-      if (!batch) parseTablePatch({ entries: [{ source: options.source, values: { [options.locale]: options.text }, expected: { [options.locale]: null } }] }, target);
-      const dryRun = Boolean(options.dryRun);
-      const result = await withStudioEdit(target.placeId, signal, async execute => {
-        let patch = batch;
-        if (!patch) {
-          const snapshot = parseTableSnapshot(await execute(studioTableReadLuau(target, { sources: [options.source] })));
-          const row = snapshot.entries.find(entry => !entry.key && !entry.context);
-          patch = parseTablePatch({
-            entries: [{ source: options.source, values: { [options.locale]: options.text }, expected: { [options.locale]: row?.values[options.locale] ?? null } }],
-          }, target);
-        }
-        return applyPatch(execute, patch, dryRun, signal);
-      });
-      emit(result, json(), `Studio: ${result.status}${result.updatedValues === undefined ? '' : `, ${result.updatedValues} translation changes`}.`,
-        result.status === 'conflict' ? conflictWarning : []);
-    });
-
-  studioCommand('translate').description('Find missing translations, use cache or DeepSeek, and write them back to Studio')
-    .option('--source <text...>', 'Restrict to these exact English sources')
-    .option('--locales <code...>', 'Locales to fill (defaults to the 17 supported translation languages)')
-    .option('--dry-run', 'Count missing translations and cached results without writing')
-    .option('--concurrency <n>', 'Parallel requests (1–32)', '8')
-    .action(async options => {
-      const target = tableTarget(options.place, TABLE_NAME);
-      const locales = tableLocales(options.locales);
-      const concurrency = Number(options.concurrency);
-      if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 32) throw new AppError('ARGUMENT_ERROR', '--concurrency must be 1–32.');
-      await withStudioEdit(target.placeId, signal, async execute => {
-        const response = await execute(studioTableReadLuau(target, { sources: options.source, locales, missing: true })) as {
-          missingByLocale: Record<string, number>; notFound?: string[];
-        };
-        const snapshot = parseTableSnapshot(response);
-        const cache = snapshot.entries.length ? await new TranslationCache(join(home(), 'localization-cache', 'translations.jsonl')).load() : undefined;
-        if (options.dryRun) {
-          let cached = 0;
-          for (const row of snapshot.entries) {
-            const zh = row.values[CHINESE_LOCALE];
-            if (!zh?.trim()) continue;
-            for (const code of snapshot.locales) {
-              if (code === CHINESE_LOCALE || row.values[code]?.trim()) continue;
-              const hit = cache?.get(row.source, zh, code);
-              if (hit !== undefined && !checkTranslation(row.source, hit)) cached++;
-            }
-          }
-          const missing = Object.values(response.missingByLocale).reduce((sum, count) => sum + count, 0);
-          emit({ status: 'preview', missing, cached, missingByLocale: response.missingByLocale }, json(), `Missing: ${missing}, cached: ${cached}.`);
-          return;
-        }
-        const result = await translateTable(snapshot, async () => {
-          const client = new DeepSeekClient(await new CredentialStore(home(), deepseekCredential).get(), { signal });
-          return { client, model: await client.resolveModel((await readDeepSeekConfig(home())).model) };
-        }, { cache, concurrency, signal, progress: (done, total) => {
-          if (!json()) process.stderr.write(`Translated ${done}/${total}\n`);
-        } });
-        const unapplied = response.missingByLocale[CHINESE_LOCALE] ?? 0;
-        const write = result.patch.entries.length ? await applyPatch(execute, result.patch, false, signal) : { status: 'no_changes' };
-        const warnings = result.failures.map(failure => ({
-          code: 'TRANSLATION_FAILED', message: `${failure.locale}: ${failure.reason}`, resource: failure.source,
-        }));
-        if (unapplied) warnings.push({ code: 'CHINESE_MISSING', message: `${unapplied} entries need hand-written Simplified Chinese.`, resource: TABLE_NAME });
-        if (response.notFound?.length) warnings.push({ code: 'SOURCE_NOT_FOUND', message: 'Some requested sources were not found.', resource: response.notFound.join(', ') });
-        emit({ missing: result.missing + unapplied, cached: result.cached, failures: result.failures.length, write }, json(),
-          `Studio: ${write.status}. Missing before translation: ${result.missing + unapplied}, cached: ${result.cached}.`,
-          write.status === 'conflict' ? [...warnings, ...conflictWarning] : warnings);
-      });
-    });
+  localization.command('table').description('Print offline agent instructions for Studio LocalizationService.GameTranslations')
+    .allowExcessArguments(false)
+    .action(() => emit({ agentInstruction }, json(), agentInstruction));
 
   const deepseek = program.command('deepseek').description('DeepSeek translation settings');
   const auth = deepseek.command('auth').description('DeepSeek API key (DEEPSEEK_API_KEY overrides the saved key)');
@@ -192,13 +57,13 @@ export function registerLocalizationTable(program: Command, localization: Comman
     await local.locked(() => new CredentialStore(local.home, deepseekCredential).clear());
     emit({ cleared: true }, json(), '已删除保存的 DeepSeek Key。');
   });
-  deepseek.command('models').description('List models currently offered and the one table translate would use').action(async () => {
+  deepseek.command('models').description('List available DeepSeek models and the selected model').action(async () => {
     const client = new DeepSeekClient(await new CredentialStore(home(), deepseekCredential).get(), { signal: signal });
     const configured = (await readDeepSeekConfig(home())).model;
     const models = await client.models();
     let selected: string | null = null;
     try { selected = await client.resolveModel(configured); } catch { /* reported below */ }
-    emit({ models, configured: configured ?? null, selected }, json(), `可用模型：${models.join(', ')}\n配置：${configured ?? '（未设置）'}\n补译将使用：${selected ?? '无可用模型'}`);
+    emit({ models, configured: configured ?? null, selected }, json(), `可用模型：${models.join(', ')}\n配置：${configured ?? '（未设置）'}\n已选择：${selected ?? '无可用模型'}`);
   });
   deepseek.command('config').description('Set the preferred model').option('--model <id>', 'Model ID from rbx deepseek models').action(async options => {
     const config = await readDeepSeekConfig(home());

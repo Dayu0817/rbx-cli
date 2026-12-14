@@ -656,36 +656,14 @@ await localization.write('123', { ja: { title: 'サンプルゲーム' } }, {
 
 ## 游戏内本地化表
 
-`rbx localization table` 通过官方 Studio MCP 直接读写编辑态的 `game.LocalizationService.GameTranslations`。在 Windows 上打开目标 Place，并启用 Studio 的 MCP server。CLI 自动启动本机 `mcp.bat`，按 `--place` 精确选择编辑态会话。每次更新在 Studio 内核对旧值并回读。
-
 ```powershell
-rbx localization table read --place 123
-rbx --json localization table read --place 123 --source "My Booth" --locale ja
-rbx localization table read --place 123 --missing
-rbx localization table write --place 123 --source "My Booth" --locale zh-hans --text "我的展位" --dry-run
-rbx localization table translate --place 123 --dry-run
-rbx localization table translate --place 123
+rbx localization table
+rbx --json localization table
 ```
 
-`read` 默认只返回覆盖统计。`--source` 逐字匹配原文，`--locale` 只显示指定语言。`--locales <code...>` 可调整缺译检查和补译范围，默认使用 17 种译文语言。
+离线输出游戏内本地化操作提示词。普通模式直接输出正文，JSON 模式从 `data.agentInstruction` 读取。命令无需凭证，不连接 Studio 或翻译服务。成功退出只表示已输出提示词。
 
-`write` 可以直接传单条原文、语言和新译文，也可以用 `--file` 提交批量差量。单条命令先读当前旧值。批量 JSON 中，`key` 和 `context` 缺省为空，`expected` 要逐字匹配旧值，`null` 表示该语言原先没有译文。示例只新增一条简中译文。
-
-```json
-{
-  "entries": [
-    {
-      "source": "My Booth",
-      "values": { "zh-hans": "我的摊位" },
-      "expected": { "zh-hans": null }
-    }
-  ]
-}
-```
-
-`translate` 一次完成查缺、查缓存、DeepSeek 补译和写回。英文和已有简中用于补译，简中缺项需手动维护。未通过占位符、富文本标签或换行校验的译文列于 warnings。缓存位于 `localization-cache/translations.jsonl`，仅有需要模型处理的缺项时才读取 DeepSeek Key。凭证使用 `rbx deepseek auth set` 配置。
-
-`--dry-run` 只查旧值或估算缺项与缓存。写入冲突时整批暂停并返回 `conflict`（退出码 3）。回执丢失时 CLI 重新读表确认目标值，有疑问时报告结果待确认。
+由 Agent 按用户任务通过 Studio MCP 操作目标项目编辑态的 `game.LocalizationService.GameTranslations`，组织翻译、校验并回读。旧版 `table read/write/translate` 子命令已移除，直接调用会报参数错误。需要程序化读写或翻译的调用方仍可使用 SDK。
 
 ## Configs 与 A/B 实验
 

@@ -6,6 +6,30 @@ import { join } from 'node:path';
 import { parseTablePatch, parseTableSnapshot, tableTarget, translateTable } from '../src/localization/table.js';
 import { readRbxm, writeRbxm } from '../src/localization/rbxm.js';
 import { DeepSeekClient, checkTranslation, translate, TranslationCache } from '../src/translation/deepseek.js';
+import { spawnSync } from 'node:child_process';
+import { SUPPORTED_LANGUAGE_CODES } from '../src/localization/languages.js';
+
+test('localization table prints the same offline agent instructions as plain text and JSON', () => {
+  const run = (...args: string[]) => spawnSync(process.execPath, ['dist/cli/main.js', ...args, 'localization', 'table'], { encoding: 'utf8' });
+  const plain = run();
+  const json = run('--json');
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.equal(json.status, 0, json.stderr);
+  const instruction = plain.stdout.trim();
+  assert.equal(JSON.parse(json.stdout).data.agentInstruction, instruction);
+  assert.match(instruction, /game\.LocalizationService\.GameTranslations/);
+  assert.ok(instruction.includes(SUPPORTED_LANGUAGE_CODES.filter(code => code !== 'en').join('、')));
+  assert.doesNotMatch(instruction, /MCP|编辑态/);
+  for (const rule of ['自动创建', 'game.ReplicatedStorage.Localization', 'SourceLocaleId', 'FormatByKey', '禁止硬编码', 'Sub-agent', '{a:int}', '回读验证']) assert.ok(instruction.includes(rule));
+});
+
+test('localization table rejects retired actions instead of reporting a successful operation', () => {
+  for (const action of ['read', 'write', 'translate']) {
+    const child = spawnSync(process.execPath, ['dist/cli/main.js', '--json', 'localization', 'table', action], { encoding: 'utf8' });
+    assert.notEqual(child.status, 0);
+    assert.equal(JSON.parse(child.stdout).error.code, 'ARGUMENT_ERROR');
+  }
+});
 
 test('rbxm round-trips nested ModuleScripts compressed and uncompressed', () => {
   const tree = [{ className: 'ModuleScript', name: '表', source: 'return {}', children: [{ className: 'ModuleScript', name: 'ja', source: 'x'.repeat(5000) + 'é', children: [] }] }];
