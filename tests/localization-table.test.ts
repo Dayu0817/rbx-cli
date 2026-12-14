@@ -9,8 +9,8 @@ import { DeepSeekClient, checkTranslation, translate, TranslationCache } from '.
 import { spawnSync } from 'node:child_process';
 import { SUPPORTED_LANGUAGE_CODES } from '../src/localization/languages.js';
 
-test('localization table prints the same offline agent instructions as plain text and JSON', () => {
-  const run = (...args: string[]) => spawnSync(process.execPath, ['dist/cli/main.js', ...args, 'localization', 'table'], { encoding: 'utf8' });
+test('game-localization prints the same offline agent instructions as plain text and JSON', () => {
+  const run = (...args: string[]) => spawnSync(process.execPath, ['dist/cli/main.js', ...args, 'game-localization'], { encoding: 'utf8' });
   const plain = run();
   const json = run('--json');
   assert.equal(plain.status, 0, plain.stderr);
@@ -19,13 +19,13 @@ test('localization table prints the same offline agent instructions as plain tex
   assert.equal(JSON.parse(json.stdout).data.agentInstruction, instruction);
   assert.match(instruction, /game\.LocalizationService\.GameTranslations/);
   assert.ok(instruction.includes(SUPPORTED_LANGUAGE_CODES.filter(code => code !== 'en').join('、')));
-  assert.doesNotMatch(instruction, /MCP|编辑态/);
-  for (const rule of ['自动创建', 'game.ReplicatedStorage.Localization', 'SourceLocaleId', 'FormatByKey', '禁止硬编码', 'Sub-agent', '{a:int}', '回读验证']) assert.ok(instruction.includes(rule));
+  assert.doesNotMatch(instruction, /MCP|编辑态|ReplicatedStorage\.Localization|RobloxLocaleId/);
+  for (const rule of ['自动创建', 'GetTranslator("en-us")', 'AutoLocalize', '不额外创建本地化模块', 'SourceLocaleId', 'FormatByKey', '禁止硬编码', 'Sub-agent', '{a:int}', '回读验证']) assert.ok(instruction.includes(rule));
 });
 
-test('localization table rejects retired actions instead of reporting a successful operation', () => {
-  for (const action of ['read', 'write', 'translate']) {
-    const child = spawnSync(process.execPath, ['dist/cli/main.js', '--json', 'localization', 'table', action], { encoding: 'utf8' });
+test('game-localization rejects retired actions instead of reporting a successful operation', () => {
+  for (const action of [[], ['read'], ['write'], ['translate']]) {
+    const child = spawnSync(process.execPath, ['dist/cli/main.js', '--json', 'localization', 'table', ...action], { encoding: 'utf8' });
     assert.notEqual(child.status, 0);
     assert.equal(JSON.parse(child.stdout).error.code, 'ARGUMENT_ERROR');
   }

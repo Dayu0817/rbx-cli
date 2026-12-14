@@ -148,7 +148,7 @@ for (const action of ['grant', 'revoke'] as const) {
     });
 }
 
-const localization = program.command('localization').description('Game title and description translations, and native Studio localization tables');
+const localization = program.command('localization').description('Game title and description translations');
 async function localizationClient(input: string) {
   const local = store(), config = await local.config();
   const catalog = config.currentUserId ? await local.catalog(config.currentUserId) : null;
@@ -557,7 +557,7 @@ registerBadges(program, cloudContext);
 registerDeveloperProducts(program, cloudContext);
 registerSubscriptions(program, cloudContext);
 registerExperiments(program, cloudContext);
-registerLocalizationTable(program, localization, abort.signal);
+registerLocalizationTable(program, abort.signal);
 
 const servers = program.command('servers').description('Manage live game servers');
 servers.command('status').description('Read active servers and the estimated count affected by an outdated-server restart')

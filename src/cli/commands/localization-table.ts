@@ -11,28 +11,27 @@ import { emit } from '../output.js';
 
 const agentInstruction = `# Roblox 游戏内本地化
 
-缺少以下实例时自动创建：
-
-- game.LocalizationService.GameTranslations（LocalizationTable）：唯一文案数据源，SourceLocaleId 为 en-us。
-- game.ReplicatedStorage.Localization（ModuleScript）：统一取文接口 T(key, args?)。WaitForChild 获取内置表，缓存 GetTranslator 返回的 Translator，通过 FormatByKey 取文。客户端使用 RobloxLocaleId，服务端默认英文，缺译回退英文，缺 Key 警告。
+使用 game.LocalizationService.GameTranslations（LocalizationTable）作为唯一文案数据源，缺少时自动创建，SourceLocaleId 为 en-us。
 
 开发规范：
-- 所有玩家可见文案通过 Key 获取，禁止硬编码，排除玩家名、用户输入等无需翻译的内容。
-- Key 唯一、稳定、有语义，Source 为英文，主 Agent 维护简中。
+- 所有玩家可见文案使用唯一、稳定、有语义的英文 Key，禁止硬编码。
+- 通过 GameTranslations:GetTranslator("en-us") 获取英文 Translator，使用 FormatByKey(key, args) 取文。
+- 游戏代码统一使用英文，UI 依靠 Roblox 原生 AutoLocalize 自动翻译，排除玩家名、用户输入等无需翻译的内容。
 - 动态文案使用完整模板，参数依次为 {a}、{b}，整数用 {a:int}。
-- 调用示例：T("ShopBuy")、T("RewardCoins", {a = 100})。
+- 不额外创建本地化模块或文案配置表。
 
 翻译规范：
+- Source 为英文，主 Agent 维护简中。
 - 目标语言：${SUPPORTED_LANGUAGE_CODES.filter(code => code !== 'en').join('、')}。
 - 新增或修改文案时同步更新受影响的译文，保留无关内容。
 - 批量翻译优先派遣低成本、快速 Sub-agent 并行处理，主 Agent 校验并统一写入。
 - 译文简短自然，结合中英文理解语义，沿用项目术语，保留参数、富文本和换行。
 - 完成后检查硬编码、缺失 Key 和缺译，回读验证并报告改动。`;
 
-export function registerLocalizationTable(program: Command, localization: Command, signal: AbortSignal): void {
+export function registerLocalizationTable(program: Command, signal: AbortSignal): void {
   const json = () => Boolean(program.opts().json);
   const home = () => resolve(program.opts().home ?? defaultHome());
-  localization.command('table').description('Print offline agent instructions for Studio LocalizationService.GameTranslations')
+  program.command('game-localization').description('Print offline agent instructions for Studio LocalizationService.GameTranslations')
     .allowExcessArguments(false)
     .action(() => emit({ agentInstruction }, json(), agentInstruction));
 

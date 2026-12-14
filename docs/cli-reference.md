@@ -657,8 +657,8 @@ await localization.write('123', { ja: { title: 'サンプルゲーム' } }, {
 ## 游戏内本地化表
 
 ```powershell
-rbx localization table
-rbx --json localization table
+rbx game-localization
+rbx --json game-localization
 ```
 
 离线输出游戏内本地化操作提示词。普通模式直接输出正文，JSON 模式从 `data.agentInstruction` 读取。命令无需凭证，不连接 Studio 或翻译服务。成功退出只表示已输出提示词。
