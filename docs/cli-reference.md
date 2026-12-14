@@ -656,6 +656,8 @@ await localization.write('123', { ja: { title: 'サンプルゲーム' } }, {
 
 ## Roblox 开发指引
 
+游戏项目的本地 AGENTS.md 仅记录 Place ID 和使用 roblox-dev skill 的指令。Agent 按 Place ID 连接 Studio，在 ServerStorage 的「项目文档」中维护上下文，缺少时创建文件夹和「项目指南」并按项目实际情况初始化。
+
 `rbx instructions` 离线输出 Agent 开发指引，无需凭证。`rbx --json instructions` 返回 `data.agentInstruction`。指引维护在 `src/cli/commands/instructions.ts`，游戏内本地化按需读取 `rbx game-localization`。
 
 ## 游戏内本地化表
