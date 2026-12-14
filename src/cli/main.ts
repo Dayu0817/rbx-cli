@@ -15,6 +15,7 @@ import { registerUpdate } from './commands/update.js';
 import { registerDeveloperProducts } from './commands/devproducts.js';
 import { registerSubscriptions } from './commands/subscriptions.js';
 import { registerExperiments } from './commands/experiments.js';
+import { registerInstructions } from './commands/instructions.js';
 import { registerLocalizationTable } from './commands/localization-table.js';
 import { countdownLog } from './countdown-log.js';
 import { generatedCountdown, registerIconTasks } from './commands/icon-tasks.js';
@@ -557,6 +558,7 @@ registerBadges(program, cloudContext);
 registerDeveloperProducts(program, cloudContext);
 registerSubscriptions(program, cloudContext);
 registerExperiments(program, cloudContext);
+registerInstructions(program);
 registerLocalizationTable(program, abort.signal);
 
 const servers = program.command('servers').description('Manage live game servers');

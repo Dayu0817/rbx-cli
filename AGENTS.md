@@ -188,6 +188,10 @@
 - `servers status --universe <ID>` 通过只读重启影响预估接口汇总活跃服务器和预计受影响的旧服。
 - 离线验证：`tests/server-restart.test.ts`。
 
+## Roblox 开发指引
+
+`rbx instructions` 离线输出 Agent 开发指引，无需凭证。`rbx --json instructions` 返回 `data.agentInstruction`。指引维护在 `src/cli/commands/instructions.ts`，游戏内本地化按需读取 `rbx game-localization`。
+
 ## 游戏内本地化表
 
 - `rbx game-localization` 离线输出 Agent 提示词，JSON 字段为 `data.agentInstruction`。命令位于 `src/cli/commands/localization-table.ts`，目标语言取自 `src/localization/languages.ts`。Agent 通过 Studio MCP 读写 `LocalizationService.GameTranslations`。
