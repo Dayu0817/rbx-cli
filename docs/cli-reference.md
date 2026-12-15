@@ -608,6 +608,22 @@ await groups.change('123', { id: '789' }, ['456'], 'revoke');
 
 接口仍为 Beta，参考 [Roblox 群组 API](https://create.roblox.com/docs/cloud/reference/features/groups.md) 和 [成员过滤规则](https://create.roblox.com/docs/cloud/reference/patterns.md)。默认测试只用虚构响应；真实 API 测试需显式执行。
 
+## 云端本地化配置
+
+- `rbx localization status <games...>` 与 `enable <games...> [--dry-run]` 支持游戏名、Universe ID 和 JSON。模块 `src/localization/enable.ts`，SDK `localizationStatus/enableLocalization`，CLI `src/cli/commands/localization.ts`，权限 `legacy-universe:manage`。
+- 启用英文源语言、清单 18 种语言和 17 种自动翻译，开启使用翻译内容，关闭 ATC 与自动删除。保留额外语言和图片设置，不写译文。旧字段 `isAutolocalizationEnabled` 仅展示，不作为后台使用翻译内容开关。
+- 状态与预览仅 GET，不改 Key 权限，表设置未知。正式启用可创建云端表，先备份语言，再备份表设置，目录 `localization-backups/`。按差异 PATCH，回读验证，未确认退出 3。离线测试 `tests/localization-enable.test.ts`。
+
+```bash
+rbx localization status "Example Game"
+rbx localization enable "Example Game" --dry-run
+rbx --json localization enable 123 456
+```
+
+源语言会直接改为英文，请先检查原文和已有译文。此命令不发布游戏、不修改 Studio 或标题简介译文，也不单独配置详情页自动翻译。使用翻译内容对应 `shouldUseLocalizationTable`。服务端读取表设置需要调用可能建表的 POST，表已存在时仍需调用。备份不能撤销建表，部分成功不会自动回滚。写请求不自动重发，超时后以回读为准。
+
+JSON 的 `data` 每个体验一项。只读查询成功退出 0，`needs_changes` 表示语言配置有差异，`unknown` 表示语言已满足但无法只读确认表设置。正式执行返回 `verified`、`unverified` 或 `error`，最后两种退出 3。核对的是云端配置，不验证游戏内实际显示效果。
+
 ## 游戏标题与简介本地化
 
 `localization` 管理游戏详情页的标题和简介，支持游戏名称（从本地游戏目录精确匹配，忽略大小写）或 Universe ID。工具固定管理 18 种语言（Roblox 官方自动翻译支持的语言）：`en`、`es`、`pt`、`ru`、`id`、`fr`、`de`、`ko`、`ja`、`it`、`tr`、`ar`、`th`、`vi`、`pl`、`zh-hans`、`zh-hant`、`hi`。Roblox 未公开各语言用户比例，清单顺序只是估算。`read` 默认只输出这些语言及其地区版本，不请求 Roblox 语言目录；`read --all` 实时获取全部创作者语言。输出区分游戏已启用语言、返回的译文和未返回的内容。需要有效 API Key，英文原文通过 Cloud Universe 接口读取，私有游戏也可查询。

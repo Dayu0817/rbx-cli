@@ -142,6 +142,12 @@
 - 命令入口：`src/cli/main.ts`；SDK 导出：`src/index.ts`。
 - 离线验证：`tests/groups.test.ts`。
 
+## 云端本地化配置
+
+- `rbx localization status <games...>` 与 `enable <games...> [--dry-run]` 支持游戏名、Universe ID 和 JSON。模块 `src/localization/enable.ts`，SDK `localizationStatus/enableLocalization`，CLI `src/cli/commands/localization.ts`，权限 `legacy-universe:manage`。
+- 启用英文源语言、清单 18 种语言和 17 种自动翻译，开启使用翻译内容，关闭 ATC 与自动删除。保留额外语言和图片设置，不写译文。旧字段 `isAutolocalizationEnabled` 仅展示，不作为后台使用翻译内容开关。
+- 状态与预览仅 GET，不改 Key 权限，表设置未知。正式启用可创建云端表，先备份语言，再备份表设置，目录 `localization-backups/`。按差异 PATCH，回读验证，未确认退出 3。离线测试 `tests/localization-enable.test.ts`。
+
 ## 游戏标题与简介本地化
 
 - 固定 18 种语言：`src/localization/languages.ts`，标题和简介的 `read/write` 使用这份清单；`localization read --all` 保留实时语言目录。

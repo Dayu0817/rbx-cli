@@ -6,6 +6,7 @@ export type { ConfigEntries, DeploymentStrategy } from './configs/repository.js'
 export { Experiments, parseExperimentDefinition } from './experiments/experiments.js';
 export type { ExperimentDefinition, ExperimentVariant, ExperimentOperation, ExperimentWriteOptions, ExperimentWaitOptions } from './experiments/experiments.js';
 export type { WriteOptions, WriteReceipt, CloudRequest, JsonObject } from './cloud/common.js';
+export { localizationStatus, enableLocalization } from './localization/enable.js';
 export { GameInfoLocalization, parseGameInfoTranslations } from './localization/game-info.js';
 export { SUPPORTED_LANGUAGES, SUPPORTED_LANGUAGE_CODES, isSupportedLanguage } from './localization/languages.js';
 export type { SupportedLanguage, SupportedLocale } from './localization/languages.js';

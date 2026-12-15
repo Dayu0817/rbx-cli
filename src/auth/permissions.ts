@@ -95,6 +95,7 @@ const features: PermissionFeature[] = [
   feature('asset-operation', '查询素材上传操作', ['asset operation'], ['asset:read']),
   feature('icon-generate', '获取当前图标并合成倒计时', ['icon generate'], [...iconRead, 'legacy-asset:manage']),
   feature('icon-countdown', '自动生成并运行图标倒计时', ['icon countdown', 'icon now', 'icon restore', 'icon resume'], [...iconWrite, 'legacy-asset:manage'], ['旧文件夹模式不下载底图，无需 legacy-asset:manage。素材的 Owner 范围需要单独核实。']),
+  feature('localization-enable', '检查和开启游戏本地化', ['localization status', 'localization enable'], ['legacy-universe:manage']),
   feature('localization-read', '读取游戏标题和简介', ['localization read'], ['universe:read']),
   feature('localization-write', '修改游戏标题和简介', ['localization write'], ['universe:read', 'legacy-universe:manage', 'universe.place:write'], ['仅修改其他语言时无需 universe.place:write；源语言通过根 Place 修改。']),
   feature('local', '本机及公开查询功能', ['universe list', 'player', 'game', 'play', 'cache clear', 'studio open', 'studio patch', 'studio close', 'studio list', 'studio save', 'studio screenshot', 'icon status', 'instructions', 'game-localization', 'events categories', 'events rules'], [], ['本地缓存、玩家和游戏清单、公开游戏搜索、Player 启动及 Studio 本机操作无需 Roblox API Key。Studio 保存附加标题时需要 Key。游戏内本地化指令仅离线输出提示词。']),

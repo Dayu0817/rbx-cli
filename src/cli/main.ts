@@ -16,6 +16,7 @@ import { registerDeveloperProducts } from './commands/devproducts.js';
 import { registerSubscriptions } from './commands/subscriptions.js';
 import { registerExperiments } from './commands/experiments.js';
 import { registerInstructions } from './commands/instructions.js';
+import { registerLocalization } from './commands/localization.js';
 import { registerLocalizationTable } from './commands/localization-table.js';
 import { countdownLog } from './countdown-log.js';
 import { generatedCountdown, registerIconTasks } from './commands/icon-tasks.js';
@@ -62,7 +63,7 @@ program.hook('preAction', (_root, command) => {
   const names = [];
   for (let cursor: Command | null = command; cursor?.parent; cursor = cursor.parent) names.unshift(cursor.name());
   executingCommand = names.join(' ');
-  previewing = Boolean(command.opts().dryRun);
+  previewing = Boolean(command.opts().dryRun) || executingCommand === 'localization status';
 });
 function commandKey(local: LocalStore, target: ManagedTarget = {}, extra: ManagedAccess[] = []) {
   return new ManagedCliAuth(local, { signal: abort.signal }).key([...requiredAccess(executingCommand, target), ...extra], previewing);
@@ -149,7 +150,8 @@ for (const action of ['grant', 'revoke'] as const) {
     });
 }
 
-const localization = program.command('localization').description('Game title and description translations');
+const localization = program.command('localization').description('Localization settings and game title and description translations');
+registerLocalization(localization, cloudContext, json);
 async function localizationClient(input: string) {
   const local = store(), config = await local.config();
   const catalog = config.currentUserId ? await local.catalog(config.currentUserId) : null;
