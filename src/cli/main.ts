@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createGroupRole, checkGroupRoleCreation } from '../groups/create.js';
 import { Command, CommanderError } from 'commander';
 import { commandContext } from './context.js';
 import { registerAudio } from './commands/audio.js';
@@ -132,6 +133,26 @@ group.command('member <groupId>').description('Query complete member roles')
       results.filter(row => row.status === 'error').map(row => ({ code: row.error!.code, message: row.error!.message, resource: row.userId })));
   });
 const groupRole = group.command('role').description('Add or remove one role, preserving other roles');
+groupRole.description('Inspect creation rights, create roles or change member assignments');
+groupRole.command('check-create <groupId>').description('Read-only session owner check. Delegated rights may be unknown')
+  .action(async (groupId: string) => {
+    const result = await checkGroupRoleCreation((await cloudContext.connection('cookie')).http, groupId);
+    cloudContext.output(result);
+    if (result.permission === 'unknown') process.exitCode = 3;
+  });
+groupRole.command('create <groupId>').description('Create a group role only. Does not grant membership or playtest permissions')
+  .requiredOption('--name <name>', 'Role name, e.g. Playtester')
+  .requiredOption('--rank <rank>', 'Unused rank 1–254')
+  .option('--description <text>', 'Role description')
+  .option('--dry-run', 'GET only. Show blockers, price and session permission evidence')
+  .option('--confirm-free', 'Submit only when metadata quotes zero Robux. The API has no price lock')
+  .option('--allow-unknown', 'Allow submission when delegated rights cannot be verified')
+  .action(async (groupId: string, options) => {
+    const result = await createGroupRole((await cloudContext.connection('cookie')).http, groupId, options);
+    cloudContext.output(result);
+    if (result.state === 'denied') process.exitCode = 5;
+    else if (result.state !== 'verified' && (result.state !== 'preview' || result.blockers.length || result.permission === 'unknown')) process.exitCode = 3;
+  });
 for (const action of ['grant', 'revoke'] as const) {
   groupRole.command(`${action} <groupId>`).description(`${action} a role for up to 100 players; verify each mutation`)
     .option('--role <name>', 'Exact, case-sensitive role name')

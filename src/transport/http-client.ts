@@ -41,6 +41,11 @@ export class HttpClient {
       ? /^\/experience-subscriptions\/v1\/experiences\/[1-9]\d*\/experience-subscriptions(?:\/([1-9]\d{0,127})(?:\/(activate|upload-image))?)?$/.exec(target.pathname)
       : null;
     const subscriptionList = subscription !== null && !subscription[1] && method === 'GET';
+    const groupRoleOperation = options.cookieAuth && target.host === 'groups.roblox.com' && (
+      (method === 'GET' && /^\/v1\/groups\/[1-9]\d*\/roles$/.test(target.pathname)) ||
+      (method === 'POST' && /^\/v1\/groups\/[1-9]\d*\/rolesets\/create$/.test(target.pathname) &&
+        options.body !== undefined && options.rawBody === undefined && !options.form)
+    );
     const groupAssetList = options.cookieAuth && target.host === 'itemconfiguration.roblox.com'
       && target.pathname === '/v1/creations/get-assets' && method === 'GET' && validGroupAssetListQuery(target.searchParams);
     const badgeList = options.cookieAuth && target.host === 'badges.roblox.com' && method === 'GET'
@@ -71,7 +76,7 @@ export class HttpClient {
         || (subscription[2] === 'upload-image' && method === 'POST' && options.form !== undefined
           && options.body === undefined && options.rawBody === undefined)
       );
-      if ((!placeConfiguration && !createPlace && !removePlace && !subscriptionUser && !subscriptionOperation && !groupAssetList && !keyOperation && !badgeList)
+      if ((!placeConfiguration && !createPlace && !removePlace && !subscriptionUser && !subscriptionOperation && !groupAssetList && !groupRoleOperation && !keyOperation && !badgeList)
         || (target.search && !groupAssetList && !badgeList && (!subscriptionList || !validSubscriptionListQuery(target.searchParams)))
         || target.hash || options.auth || options.rawResponse || options.validationDetails) {
         throw new AppError('ARGUMENT_ERROR', 'Cookie authentication is limited to supported Roblox endpoints.');

@@ -11,6 +11,7 @@ export { GameInfoLocalization, parseGameInfoTranslations } from './localization/
 export { SUPPORTED_LANGUAGES, SUPPORTED_LANGUAGE_CODES, isSupportedLanguage } from './localization/languages.js';
 export type { SupportedLanguage, SupportedLocale } from './localization/languages.js';
 export type { GameInfoTranslation, GameInfoTranslations, GameInfoLocale, GameInfoLanguage, GameInfoSnapshot, GameInfoReadOptions, GameInfoWriteOptions, GameInfoWriteResult } from './localization/game-info.js';
+export { createGroupRole, checkGroupRoleCreation, type CreateGroupRoleOptions } from './groups/create.js';
 export { GroupRoles, groupPlayerInput } from './groups/roles.js';
 export type { GroupRole, GroupMember, RoleSelector } from './groups/roles.js';
 export { UserRestrictions, banBody } from './moderation/restrictions.js';

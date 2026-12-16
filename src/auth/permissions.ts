@@ -84,6 +84,8 @@ const features: PermissionFeature[] = [
   feature('servers-restart', '重启服务器', ['servers restart'], ['universe:write'], ['可用 --place 限定单个 Place；省略时重启所有活跃 Place。--all 指所有版本，不扩大 Place 范围。']),
   feature('restriction-get', '查询玩家封禁', ['ban-status'], ['universe.user-restriction:read']),
   feature('restriction-write', '封禁或解封玩家', ['ban', 'unban'], ['universe.user-restriction:write']),
+  feature('group-role-create', '创建群组角色', ['group role create','group role check-create'], [],
+    ['使用 Roblox Cookie，Key 检查不能验证角色创建权限。']),
   feature('group-read', '查询群组角色和成员', ['group roles', 'group member'], ['group:read']),
   feature('group-write', '添加或移除群组角色', ['group role grant', 'group role revoke'], ['group:read', 'group:write']),
   feature('asset-download', '下载素材原图或音频', ['asset download', 'audio preview', 'audio retry'], ['legacy-asset:manage'], ['下载目标素材的实际访问权仍由 Roblox 校验。']),

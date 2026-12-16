@@ -1125,3 +1125,15 @@ rbx audio close
 - `audio favorite add|remove <ids...>`、`favorite list [--group <name>]`。收藏和别名跨组共享。
 - `audio play <id>`、`pause`、`resume`、`stop`、`next`、`prev`、`seek <seconds>`、`loop on|off`、`volume <0-100>`。上下首在当前视图内跳过不可用项。
 - `audio cache status`、`audio cache clear [ids...]`。不传 ID 清空所有音频缓存，保留库记录。使用 `retry <ids...>` 重新下载。
+
+## 创建群组角色
+
+- `rbx group role check-create <groupId>` 用会话身份和公开群主信息只读判断 owner 或 unknown。委派权限无法据角色等级推断。Key 检查不验证 Cookie。
+- `rbx group role create <groupId> --name Playtester --rank 10 --dry-run` 只读查询可见角色与费用。正式提交移除预览参数并显式加 `--confirm-free`，未知权限另需 `--allow-unknown`。报价非零拒绝，接口不支持锁价。仅创建，不配置权限或分配成员。
+- SDK `checkGroupRoleCreation/createGroupRole` 位于 `src/groups/create.ts`，离线测试 `tests/group-create.test.ts`。写后核对新增 ID、名称、描述和等级，结果不明不重发。
+
+使用已配置的 Roblox 会话。等级 10 只是示例，实际须选 1–254 中未占用的等级。可选 `--description <text>`。只读预检不能保证服务器接受创建，私有角色可能不可见。请求选择不使用群组资金，Roblox 未提供 expectedCost 参数，若不能接受任何扣费风险，请只运行预览。退出码 3 表示未知权限、预检受阻或写入未核实，5 表示请求被拒绝。读接口 403 不证明创建权限被拒。写入未确认时先查角色，避免重复创建。
+
+仅为一个群组体验配置试玩时，在 Creator Dashboard 选择群组，检查该角色的群组级权限，保持全局 Playtest experiences、编辑、发布和角色管理关闭。进入目标体验的协作者权限，给该角色仅启用 Playtest，按需在该体验的受众设置中限制为 Playtesters。再由已有的 group role grant 分配给群组成员。核查成员其他角色及直接授权，额外权限不会自动消失。角色名本身不授权，体验级访问不等于单独 Place 白名单。
+
+参考 [群组接口](https://create.roblox.com/docs/cloud/reference/features/groups)、[请求模型](https://groups.roblox.com/docs/json/v1)、[群组权限](https://create.roblox.com/docs/projects/groups)、[单体验协作权限](https://create.roblox.com/docs/projects/configure-games)。

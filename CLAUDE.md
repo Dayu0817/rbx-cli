@@ -267,3 +267,9 @@
 - CLI `rbx audio` 在 `src/cli/commands/audio.ts`。Agent 用 `preview <ids...> --group <name>` 追加候选，`--json audio status` 回读下载、播放和选中项，`favorite list` 查询全局收藏。导入不自动播放。下载权限沿用 `asset-download`。
 - `src/audio/` 通过 Windows 命名管道连接单实例进程，`scripts/windows/audio/` 是 WebView2 窗口。应用数据目录 `audio/` 保存库、缓存、管道标识和窗口配置，不提交。关窗退出，重开恢复未完成队列。
 - Windows 打包自动执行 `scripts/windows/build-audio.ps1`。源码调试先 `npm run build` 再执行该脚本。离线测试 `tests/audio.test.ts`，真实下载和播放需单独发起。
+
+## 创建群组角色
+
+- `rbx group role check-create <groupId>` 用会话身份和公开群主信息只读判断 owner 或 unknown。委派权限无法据角色等级推断。Key 检查不验证 Cookie。
+- `rbx group role create <groupId> --name Playtester --rank 10 --dry-run` 只读查询可见角色与费用。正式提交移除预览参数并显式加 `--confirm-free`，未知权限另需 `--allow-unknown`。报价非零拒绝，接口不支持锁价。仅创建，不配置权限或分配成员。
+- SDK `checkGroupRoleCreation/createGroupRole` 位于 `src/groups/create.ts`，离线测试 `tests/group-create.test.ts`。写后核对新增 ID、名称、描述和等级，结果不明不重发。
