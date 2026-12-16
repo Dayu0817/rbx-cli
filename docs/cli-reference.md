@@ -1101,3 +1101,27 @@ SDK：`new GameEvents(http).list/get/create/update/delete`、`eventCategories`�
 CLI 创建与修改回执新增 `data.validation`：`scope=local-text`、计数方式、逐个已提交文本字段的 `length/maxLength/remaining`、规则来源及 `serverChecksIncluded=false`。未提供的 PATCH 字段不纳入计数，也不被替换。`--dry-run` 的状态为 `planned`，只表示本地输入校验和请求预览完成；不代表 Roblox 已接受、审核通过或账号具备业务访问权。
 
 服务端仍可能因审核、权限、名额、时间／Place 资格等拒绝输入。活动写入的 400 ProblemDetails 会显示经过凭证脱敏、控制字符清理和长度限制的诊断；若返回 `InvalidTitleOrDescriptionException`，提示查看规则并核实审核等服务端条件，不把该异常一律解释为超长，也不自动换文案或重试写入。
+
+## Windows 音效试听器
+
+需要 Windows x64 和 Microsoft Edge WebView2 Runtime。Windows 发布包自带窗口程序。源码运行先执行 `npm run build` 和 `./scripts/windows/build-audio.ps1`，再用 `node dist/cli/main.js` 代替 `rbx`。构建脚本从 NuGet 下载固定版本 WebView2 SDK 并验证 SHA-256，使用系统 .NET Framework 编译器。
+
+```powershell
+rbx audio open
+rbx audio preview 123 456 --group "赛点"
+rbx --json audio status
+rbx audio list --group "赛点"
+rbx audio play 123
+rbx audio favorite add 123
+rbx --json audio favorite list
+rbx audio close
+```
+
+- 每个 `--home` 复用一个窗口。导入接受十进制 ID、`rbxassetid://` 和空白或逗号分隔的列表，自动创建指定分组。仅支持 Roblox 音频，不搜索或导入本地文件。输入框添加到当前分组，未指定分组时加入全部音效。
+- 下载使用 `legacy-asset:manage` 和实际素材访问权。最多四项并发，缓存位于应用数据目录 `audio/cache/`。原名通过公开素材详情补查，查不到时展示 ID。点击名称从头播放并中止上一条，空格暂停或继续。选择、别名、收藏、分组、音量和循环设置持久保存。
+- `preview` 与 `retry` 返回队列受理状态，退出 0 不表示所有音效可用。用 `rbx --json audio status` 查看 `data.tracks[].state`（queued、loading、ready、failed、uncached）、`error`、`duration`（秒）、`data.selected` 和 `data.playback`。下载完成后窗口异步解码，解码失败标为 failed。FORBIDDEN 表示无访问权限。关窗后查询不启动播放器，控制或修改库会打开窗口。
+- `audio list [--group <name>]`、`get <id>`、`select <id>`、`show all|favorites`、`rename <id> [alias]`（省略别名恢复原名）、`remove <ids...>`（删除库记录及缓存）、`retry <ids...>`、`retry --failed [--group <name>]`。
+- `audio group list`、`create <name>`、`show <name>`、`rename <name> <newName>`、`delete <name>`、`add|remove <name> <ids...>`。删除分组仅移除关系。分组右键管理，行尾菜单设置别名和分组。
+- `audio favorite add|remove <ids...>`、`favorite list [--group <name>]`。收藏和别名跨组共享。
+- `audio play <id>`、`pause`、`resume`、`stop`、`next`、`prev`、`seek <seconds>`、`loop on|off`、`volume <0-100>`。上下首在当前视图内跳过不可用项。
+- `audio cache status`、`audio cache clear [ids...]`。不传 ID 清空所有音频缓存，保留库记录。使用 `retry <ids...>` 重新下载。

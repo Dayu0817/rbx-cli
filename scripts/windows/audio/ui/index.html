@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; connect-src https://cache.example; style-src 'self' 'unsafe-inline'"
+  />
+  <link rel="stylesheet" href="style.css" />
+  <body>
+    <aside>
+      <header>
+        <svg width="28" height="26" viewBox="0 0 28 26" stroke="#69efc0" stroke-width="3" stroke-linecap="round">
+          <path d="M2 12v2m6-8v14m6-18v22m6-16v10m6-6v2" /></svg
+        >音效库
+      </header>
+      <div id="views"></div>
+      <div class="caption">分组<button id="create" title="新建分组">＋</button></div>
+      <div id="groups"></div>
+      <section><i></i> Agent 已连接<button id="cache" title="管理缓存">⚙</button></section>
+    </aside>
+    <main>
+      <header><strong id="heading"></strong><small id="count"></small><button id="more">•••</button></header>
+      <form>
+        <input id="ids" placeholder="输入或粘贴多个素材 ID" autocomplete="off" required /><button class="primary">
+          ＋ 添加
+        </button>
+      </form>
+      <div class="row labels"><span></span><span>音效名称</span><span>素材 ID</span><span>时长</span></div>
+      <div id="tracks"></div>
+    </main>
+    <footer>
+      <div class="timeline">
+        <b id="title">选择音效试听</b><canvas title="点击跳转"></canvas><small id="time">0.00 / 0.00 s</small>
+      </div>
+      <div class="controls">
+        <div class="hint"><kbd>空格</kbd> 播放 / 暂停</div>
+        <button id="prev" title="上一首"></button><button class="primary round" id="toggle"></button
+        ><button id="next" title="下一首"></button> <button id="stop" title="停止">■</button><button id="loop"></button>
+        <div class="sound"><span id="speaker"></span><input type="range" id="volume" aria-label="音量" /></div>
+      </div>
+    </footer>
+    <div id="menu" hidden></div>
+    <div id="toast" hidden></div>
+    <script src="player.js"></script>
+    <script src="ui.js"></script>
+  </body>
+</html>

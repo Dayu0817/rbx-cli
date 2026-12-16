@@ -31,6 +31,12 @@ export async function downloadAssetImage(http: HttpClient, input: string, option
   return { ...info, ...await saveAsset(data, info, options) };
 }
 
+export async function readAssetAudio(http: HttpClient, input: string) {
+  const { data, info } = await readAsset(http, input, {}, true);
+  if ('imageAssetId' in info) throw new AppError('INVALID_RESPONSE', 'Expected audio.');
+  return { data, info };
+}
+
 async function readAsset(
   http: HttpClient, input: string, options: AssetDownloadOptions, allowAudio: boolean,
 ): Promise<{ data: Buffer; info: ImageAsset | AudioAsset }> {
@@ -47,6 +53,8 @@ async function readAsset(
       if (error instanceof AppError && error.code === 'FORBIDDEN') throw new AppError('FORBIDDEN', 'Asset delivery denied. Check the API key legacy-asset:manage scope and access to this asset.', 403);
       throw error;
     }
+    if (Array.isArray(delivery?.errors) && delivery.errors.some(e => (e as {code?:number})?.code === 403))
+      throw new AppError('FORBIDDEN', 'Asset delivery denied. Check access to this asset.', 403);
     if (!delivery || delivery.errors?.length || typeof delivery.location !== 'string') throw new AppError('INVALID_RESPONSE', 'Asset delivery did not return a download location.');
     let url: URL;
     try { url = new URL(delivery.location); } catch { throw new AppError('INVALID_RESPONSE', 'Invalid asset download URL.'); }

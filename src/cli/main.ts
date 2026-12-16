@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { Command, CommanderError } from 'commander';
 import { commandContext } from './context.js';
+import { registerAudio } from './commands/audio.js';
 import { registerAssetUploads } from './commands/assets.js';
 import { registerConfigs } from './commands/configs.js';
 import { registerAuthPermissions } from './commands/auth-permissions.js';
@@ -94,6 +95,7 @@ asset.command('download <assetId>').description('Download delivered PNG/JPEG or 
     emit(result, json(), `Saved original ${kind}: ${result.path}\n${dimensions}${result.format}, ${result.bytes} bytes\nSHA-256: ${result.sha256}`);
   });
 registerAssetUploads(asset, cloudContext);
+registerAudio(program, cloudContext, store);
 
 const group = program.command('group').description('Query and manage group member roles');
 async function groupClient() {

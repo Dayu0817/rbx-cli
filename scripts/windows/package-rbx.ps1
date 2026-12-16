@@ -14,6 +14,7 @@ try {
     foreach ($path in @('dist', 'package.json', 'package-lock.json', 'scripts/windows/rbx-launcher.cjs', 'scripts/windows/install-rbx.mjs')) {
         Copy-Item -LiteralPath (Join-Path $repo $path) -Destination $stage -Recurse
     }
+    & (Join-Path $PSScriptRoot 'build-audio.ps1') -OutputDirectory (Join-Path $stage 'dist/audio/window')
     @{ build = $Build; commit = $Commit } | ConvertTo-Json -Compress |
         Set-Content -LiteralPath (Join-Path $stage 'rbx-release.json') -Encoding Ascii
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -Force

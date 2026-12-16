@@ -86,7 +86,7 @@ const features: PermissionFeature[] = [
   feature('restriction-write', '封禁或解封玩家', ['ban', 'unban'], ['universe.user-restriction:write']),
   feature('group-read', '查询群组角色和成员', ['group roles', 'group member'], ['group:read']),
   feature('group-write', '添加或移除群组角色', ['group role grant', 'group role revoke'], ['group:read', 'group:write']),
-  feature('asset-download', '下载素材原图或音频', ['asset download'], ['legacy-asset:manage'], ['下载目标素材的实际访问权仍由 Roblox 校验。']),
+  feature('asset-download', '下载素材原图或音频', ['asset download', 'audio preview', 'audio retry'], ['legacy-asset:manage'], ['下载目标素材的实际访问权仍由 Roblox 校验。']),
   feature('asset-upload', '上传图片素材', ['asset upload'], ['asset:read', 'asset:write'], ['素材归属由指定的 User 或 Group 决定；实际创建权限由 Roblox 校验。']),
   feature('asset-list', '查询群组发布的素材', ['asset list'], [],
     ['通过 rbx auth cookie set 配置能查看该群组开发素材的 Roblox 会话。Key 检查不验证会话或群组权限。']),

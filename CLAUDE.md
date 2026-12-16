@@ -261,3 +261,9 @@
 - 来源为 Studio `项目文档/开发者产品` 的 `{ en, zh, price }` 行，单向推送；按 en 匹配改价，匹配不上先复用表外商品（ProductId 升序）再新建；重名或列表拉不全则拒绝该宇宙。
 - 出现 reuse 时整批不写，返回 `confirmation_required` + `confirmToken` + `agentInstruction`，退出码 6；确认码绑定表与云端快照，变化即失效。写后回读最终一致，不符时按 READBACK_DELAYS_MS 重读（只重读不重写）。权限 `developer-product:read/write`。
 - 离线：`tests/devproducts.test.ts`；真实写：`scripts/devproducts-smoke.ts`，环境变量 `RBX_LIVE_DEVPRODUCTS_UNIVERSE`，命令 `npm run test:live:devproducts`。备份：应用数据目录 `devproduct-backups/`。
+
+## Windows 音效试听器
+
+- CLI `rbx audio` 在 `src/cli/commands/audio.ts`。Agent 用 `preview <ids...> --group <name>` 追加候选，`--json audio status` 回读下载、播放和选中项，`favorite list` 查询全局收藏。导入不自动播放。下载权限沿用 `asset-download`。
+- `src/audio/` 通过 Windows 命名管道连接单实例进程，`scripts/windows/audio/` 是 WebView2 窗口。应用数据目录 `audio/` 保存库、缓存、管道标识和窗口配置，不提交。关窗退出，重开恢复未完成队列。
+- Windows 打包自动执行 `scripts/windows/build-audio.ps1`。源码调试先 `npm run build` 再执行该脚本。离线测试 `tests/audio.test.ts`，真实下载和播放需单独发起。
