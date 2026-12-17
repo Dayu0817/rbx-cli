@@ -264,6 +264,7 @@
 
 ## 工具箱与 Windows 素材预览
 
+- Windows 编译版的 `asset search/get/insert` 按需复用本机后台服务（`src/assets/client.ts`、`worker.ts`、`runtime.ts`、`pipe.ts`）。空闲 120 秒退出。每次插入重查 Edit 目标，发送后不自动重试。设置 `RBX_TOOLBOX_DIRECT=1` 可跳过服务。测试见 `tests/asset-runtime.test.ts`。
 - 使用 `rbx asset --help`。公共查询 `search/get` 位于 `src/assets/search.ts`，无需凭证。Studio `insert` 位于 `src/assets/insert.ts`，只操作指定 Place 的 Edit 会话，默认 ServerStorage，回读实例，不保存或发布。
 - `src/assets/batch.ts` 提供 `uploadAssets/grantAssets`。图片、音频上传支持文件和单层目录。授权按目标 Universe 分批，每批至多 50 项。上传与永久授权分开。仅显式真实测试可用 `createSandboxUniverse` 创建个人 Baseplate。
 - `rbx asset preview <ids...> --group <name>` 打开音频和图片预览器，`rbx --json asset preview status` 查询进度。下载权限沿用 `asset-download`。移除独立 audio 命令和收藏。

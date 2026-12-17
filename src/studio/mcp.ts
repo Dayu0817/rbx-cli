@@ -20,6 +20,13 @@ export interface StudioEditSession {
 export async function withStudioEditSession<T>(
   placeId: string, signal: AbortSignal, run: (session: StudioEditSession) => Promise<T>,
 ): Promise<T> {
+  const connection = await openStudioConnection(signal);
+  try { return await connection.run(placeId, run); }
+  finally { connection.dispose(); }
+}
+
+/** Reuse only the transport. The caller serializes requests and each run resolves a fresh Edit target. */
+export async function openStudioConnection(signal: AbortSignal) {
   if (process.platform !== 'win32') throw new AppError('UNSUPPORTED_PLATFORM', 'Official Studio MCP integration currently supports Windows.');
   const local = process.env.LOCALAPPDATA;
   const launcher = local && join(local, 'Roblox', 'mcp.bat');
@@ -84,6 +91,18 @@ export async function withStudioEditSession<T>(
   try {
     await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'roblox-cloud-cli', version: '0.1.0' } });
     send({ method: 'notifications/initialized' });
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+  function dispose() {
+    signal.removeEventListener('abort', abort);
+    close(new AppError('CANCELLED', 'Studio connection disposed.'));
+    lines.close();
+    child.stdin.end();
+    child.kill();
+  }
+  async function runEdit<T>(placeId: string, run: (session: StudioEditSession) => Promise<T>): Promise<T> {
     for (let attempt = 0; attempt < 20; attempt++) {
       const list = await tool('list_roblox_studios', {}) as { studios?: { id?: string; placeId?: number | string; mode?: string }[] };
       if (!Array.isArray(list?.studios)) throw new AppError('INVALID_RESPONSE', 'Studio MCP returned no Studio list.');
@@ -98,10 +117,6 @@ export async function withStudioEditSession<T>(
       if (attempt < 19) await delay(250);
     }
     throw new AppError('STUDIO_NOT_FOUND', `No Studio edit session for Place ${placeId}.`);
-  } finally {
-    signal.removeEventListener('abort', abort);
-    lines.close();
-    child.stdin.end();
-    child.kill();
   }
+  return { dispose, get closed() { return !!closed; }, run: runEdit };
 }

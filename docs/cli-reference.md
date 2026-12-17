@@ -1105,6 +1105,8 @@ CLI 创建与修改回执新增 `data.validation`：`scope=local-text`、计数�
 
 ## 工具箱与 Windows 素材预览
 
+Windows 编译版的 `asset search/get/insert` 首次使用时启动后台服务，按安装版本和数据目录隔离。复用 HTTPS 连接，不缓存查询结果。Studio 连接在首次插入时建立，后续每次仍按 Place ID 重新匹配 Edit 会话。服务空闲 120 秒自动退出。上传、授权、保存和发布不经过该服务。服务未能启动时直接执行，发出请求后连接中断不会自动重发。出现插入回执丢失时先检查目标 Studio。设置环境变量 `RBX_TOOLBOX_DIRECT=1` 可临时禁用。
+
 ```powershell
 rbx asset search "coin" --type audio --max-duration 3 --limit 20
 rbx asset search "coin" --type image --preview --group "金币图标"

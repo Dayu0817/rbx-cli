@@ -46,12 +46,12 @@ end`;
     40: 'MeshPart',
     62: 'Video',
   };
-  const details = await read(
-    new HttpClient({ signal: options.signal, retries: 0, timeoutMs: 4000, intervalMs: 125 }),
-    ids,
-  );
-  return connect(place, options.signal ?? new AbortController().signal, async (session) => {
-    const checked = (await session.execute(lookup + '\nreturn {ok=true}')) as { ok: boolean };
+  const reading = read(new HttpClient({ signal: options.signal, retries: 0, timeoutMs: 4000, intervalMs: 125 }), ids);
+  const connecting = connect(place, options.signal ?? new AbortController().signal, async (session) => {
+    const [checked, details] = await Promise.all([
+      session.execute(lookup + '\nreturn {ok=true}') as Promise<{ ok: boolean }>,
+      reading,
+    ]);
     if (!checked?.ok) throw new AppError('INVALID_RESPONSE', 'Parent not verified.');
     const results = [];
     for (const assetId of ids) {
@@ -98,4 +98,7 @@ return {path="game."..item:GetFullName(),className=item.ClassName}`,
     }
     return results;
   });
+  // Observe both failures even when Studio or metadata rejects before the other is ready.
+  const [result] = await Promise.all([connecting, reading]);
+  return result;
 }

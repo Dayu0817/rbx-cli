@@ -1,8 +1,9 @@
+import { toolbox } from '../../assets/client.js';
 import { emit, clean } from '../output.js';
 import { join } from 'node:path';
 import { grantAssets, uploadAssets } from '../../assets/batch.js';
-import { searchAssets, searchTypes, searchSorts, getAssets, type AssetSearchOptions } from '../../assets/search.js';
-import { insertAssets, type InsertOptions } from '../../assets/insert.js';
+import { searchTypes, searchSorts, type AssetSearchOptions } from '../../assets/search.js';
+import type { InsertOptions } from '../../assets/insert.js';
 import { LocalStore, defaultHome } from '../../storage/store.js';
 import { audioRequest } from '../../audio/client.js';
 import { Option, type Command } from 'commander';
@@ -69,7 +70,7 @@ export function registerAssetUploads(
     .action(async (query: string | undefined, o: AssetSearchOptions & { preview?: boolean; group?: string }) => {
       if ((o.preview && !['audio', 'image', 'decal'].includes(o.type)) || (o.group && !o.preview))
         throw new AppError('ARGUMENT_ERROR', '--group requires --preview, which supports audio, image and decal.');
-      const result = await searchAssets(publicHttp(), query ?? '', o);
+      const result = await toolbox(store().home, { op: 'search', query: query ?? '', options: o }, context.signal);
       if (o.preview && result.assets.length)
         await audioRequest(store().home, {
           op: 'preview',
@@ -83,7 +84,7 @@ export function registerAssetUploads(
     .command('get <ids...>')
     .description('Read public asset details and creator (does not verify grant authority)')
     .action(async (ids: string[]) => {
-      const results = await getAssets(publicHttp(), ids);
+      const results = await toolbox(store().home, { op: 'get', ids }, context.signal);
       output(
         results,
         results.some((r) => !!r.error),
@@ -107,7 +108,7 @@ export function registerAssetUploads(
     .option('--parent <path>', 'Existing parent', 'ServerStorage')
     .option('--name <name>', 'Instance name for one asset')
     .action(async (ids: string[], o: InsertOptions) => {
-      const results = await insertAssets(ids, { ...o, signal: context.signal });
+      const results = await toolbox(store().home, { op: 'insert', ids, options: o }, context.signal);
       output(
         results,
         results.some((r) => r.state !== 'verified'),
