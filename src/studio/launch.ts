@@ -24,6 +24,7 @@ export interface OpenResult extends StudioTarget {
 export interface StudioSystem {
   platform: NodeJS.Platform;
   localAppData?: string;
+  programFiles?: string;
   /** Version directories containing RobloxStudioBeta.exe, with that file's mtime. */
   studioBuilds(versionsDir: string): Promise<{ executable: string; mtimeMs: number }[]>;
   /** Create or reuse the Internal copy and record its local setup. */
@@ -65,11 +66,13 @@ function requireWindows(system: StudioSystem): void {
 }
 export async function findStudioExecutable(system: StudioSystem): Promise<string> {
   requireWindows(system);
-  if (!system.localAppData) throw new AppError('STUDIO_NOT_FOUND', 'LOCALAPPDATA is not set.');
-  const builds = await system.studioBuilds(join(system.localAppData, 'Roblox', 'Versions'));
-  const latest = builds.sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
-  if (!latest) throw new AppError('STUDIO_NOT_FOUND', `${EXE} was not found under %LOCALAPPDATA%\\Roblox\\Versions.`);
-  return latest.executable;
+  for (const root of [system.localAppData, system.programFiles]) {
+    if (!root) continue;
+    const builds = await system.studioBuilds(join(root, 'Roblox', 'Versions'));
+    const latest = builds.sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
+    if (latest) return latest.executable;
+  }
+  throw new AppError('STUDIO_NOT_FOUND', `${EXE} was not found under %LOCALAPPDATA%\\Roblox\\Versions or %ProgramFiles%\\Roblox\\Versions.`);
 }
 export async function listStudioSessions(system: StudioSystem): Promise<StudioProcess[]> {
   requireWindows(system);
@@ -201,6 +204,7 @@ export function windowsStudioSystem(): StudioSystem {
   return {
     platform: process.platform,
     localAppData: process.env.LOCALAPPDATA,
+    programFiles: process.env.ProgramFiles,
     async studioBuilds(versionsDir) {
       let names: string[];
       try { names = await readdir(versionsDir); } catch { return []; }

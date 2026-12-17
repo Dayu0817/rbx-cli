@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import test from 'node:test';
 import { HttpClient, closeStudio, findStudioExecutable, isReadyTitle, openStudio, parseStudioProcess, resolveStudioTarget, type StudioSystem } from '../src/index.js';
 import { AppError } from '../src/core/errors.js';
@@ -48,6 +49,27 @@ test('the newest Studio build is chosen and non-Windows is rejected', async () =
   assert.equal(await findStudioExecutable(fakeSystem().system), 'C:\\L\\new\\RobloxStudioBeta.exe');
   await assert.rejects(findStudioExecutable(fakeSystem({ studioBuilds: async () => [] }).system), (e: AppError) => e.code === 'STUDIO_NOT_FOUND');
   await assert.rejects(findStudioExecutable(fakeSystem({ platform: 'linux' }).system), (e: AppError) => e.code === 'UNSUPPORTED_PLATFORM');
+});
+test('Studio searches Program Files only when the user installation is missing', async () => {
+  const programFiles = 'C:\\Program Files';
+  const local = join('C:\\L', 'Roblox', 'Versions');
+  const shared = join(programFiles, 'Roblox', 'Versions');
+  const searched: string[] = [];
+  let hasLocal = false;
+  const { system } = fakeSystem({
+    programFiles,
+    studioBuilds: async dir => {
+      searched.push(dir);
+      if (dir === local && !hasLocal) return [];
+      return [{ executable: join(dir, 'version-1', 'RobloxStudioBeta.exe'), mtimeMs: 1 }];
+    },
+  });
+  assert.equal(await findStudioExecutable(system), join(shared, 'version-1', 'RobloxStudioBeta.exe'));
+  assert.deepEqual(searched, [local, shared]);
+  searched.length = 0;
+  hasLocal = true;
+  assert.equal(await findStudioExecutable(system), join(local, 'version-1', 'RobloxStudioBeta.exe'));
+  assert.deepEqual(searched, [local]);
 });
 test('an already open Internal place is focused instead of launched again', async () => {
   const { system, launched, focused } = fakeSystem({ rows: [[internalEdit(42, '100', 'X - Roblox Studio')]] });
