@@ -101,7 +101,7 @@
 
 ## 素材使用权限
 
-- `src/assets/grant.ts` 实现向单个体验批量授予素材 `Use` 权限。CLI 为 `asset grant <asset-ids...> --universe <id> [--dry-run]`（`src/cli/commands/assets.ts`），SDK 导出 `grantAssetUse`。
+- `src/assets/grant.ts` 实现按体验批量授予素材 `Use` 权限。CLI 为 `asset grant <asset-ids...> --universe <games...> [--dry-run]`（`src/cli/commands/assets.ts`），SDK 导出 `grantAssetUse`。
 - Open Cloud Key 需 `asset-permissions:write`，由 Roblox 校验实际访问权。体验授权是永久的。逐素材核对 API 回执，部分失败或未确认退出码 3。写请求不自动重发。
 - 离线验证见 `tests/asset-grant.test.ts`。
 
@@ -262,11 +262,12 @@
 - 出现 reuse 时整批不写，返回 `confirmation_required` + `confirmToken` + `agentInstruction`，退出码 6；确认码绑定表与云端快照，变化即失效。写后回读最终一致，不符时按 READBACK_DELAYS_MS 重读（只重读不重写）。权限 `developer-product:read/write`。
 - 离线：`tests/devproducts.test.ts`；真实写：`scripts/devproducts-smoke.ts`，环境变量 `RBX_LIVE_DEVPRODUCTS_UNIVERSE`，命令 `npm run test:live:devproducts`。备份：应用数据目录 `devproduct-backups/`。
 
-## Windows 音效试听器
+## 工具箱与 Windows 素材预览
 
-- CLI `rbx audio` 在 `src/cli/commands/audio.ts`。Agent 用 `preview <ids...> --group <name>` 追加候选，`--json audio status` 回读下载、播放和选中项，`favorite list` 查询全局收藏。导入不自动播放。下载权限沿用 `asset-download`。
-- `src/audio/` 通过 Windows 命名管道连接单实例进程，`scripts/windows/audio/` 是 WebView2 窗口。应用数据目录 `audio/` 保存库、缓存、管道标识和窗口配置，不提交。关窗退出，重开恢复未完成队列。
-- Windows 打包自动执行 `scripts/windows/build-audio.ps1`。源码调试先 `npm run build` 再执行该脚本。离线测试 `tests/audio.test.ts`，真实下载和播放需单独发起。
+- 使用 `rbx asset --help`。公共查询 `search/get` 位于 `src/assets/search.ts`，无需凭证。Studio `insert` 位于 `src/assets/insert.ts`，只操作指定 Place 的 Edit 会话，默认 ServerStorage，回读实例，不保存或发布。
+- `src/assets/batch.ts` 提供 `uploadAssets/grantAssets`。图片、音频上传支持文件和单层目录。授权按目标 Universe 分批，每批至多 50 项。上传与永久授权分开。仅显式真实测试可用 `createSandboxUniverse` 创建个人 Baseplate。
+- `rbx asset preview <ids...> --group <name>` 打开音频和图片预览器，`rbx --json asset preview status` 查询进度。下载权限沿用 `asset-download`。移除独立 audio 命令和收藏。
+- Windows 服务在 `src/audio/`，WebView2 在 `scripts/windows/audio/`。本地 `asset-preview/` 缓存、分组与窗口配置不提交。运行 `npm run build` 后执行 `scripts/windows/build-audio.ps1`。测试见 `tests/audio.test.ts` 和 `tests/asset-toolbox.test.ts`。
 
 ## 创建群组角色
 

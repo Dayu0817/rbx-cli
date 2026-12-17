@@ -1,4 +1,4 @@
-param([string]$OutputDirectory = (Join-Path $PSScriptRoot '../../dist/audio/window'))
+param([string]$OutputDirectory = (Join-Path $PSScriptRoot '../../dist/audio/viewer'))
 $ErrorActionPreference = 'Stop'
 $dest = [IO.Directory]::CreateDirectory($OutputDirectory).FullName
 $zip = Join-Path ([IO.Path]::GetTempPath()) 'rbx-webview2-1.0.2903.40.zip'

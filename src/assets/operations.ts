@@ -16,7 +16,7 @@ function operationReceipt(operation: JsonObject, receipt: WriteReceipt, formatRe
   if (operation.error) return { ...receipt, state: 'unverified', error: { code: 'UPLOAD_FAILED', message: 'Roblox reported an asset operation failure; inspect before retrying.' } };
   const asset = object(operation.response, true);
   let assetId: string;
-  try { assetId = id(String(asset.assetId)); } catch { throw new AppError('INVALID_RESPONSE', 'Upload returned an invalid image asset ID.'); }
+  try { assetId = id(String(asset.assetId)); } catch { throw new AppError('INVALID_RESPONSE', 'Upload returned an invalid asset ID.'); }
   const moderationState = object(asset.moderationResult ?? {}, true).moderationState ?? 'Unknown';
   return { ...receipt, state: 'verified', response: formatResult(assetId, moderationState) };
 }
@@ -38,21 +38,21 @@ export interface AssetOperationOptions extends WriteOptions {
 interface AssetUpload {
   metadata: JsonObject;
   bytes: Buffer;
-  mimeType: 'image/png' | 'image/jpeg';
+  mimeType: 'image/png' | 'image/jpeg' | 'audio/mpeg' | 'audio/wav' | 'audio/ogg' | 'audio/flac';
   filename: string;
   backupLabel: string;
 }
 
-export async function createImageAsset(
+export async function submitAssetUpload(
   http: HttpClient, upload: AssetUpload, receipt: WriteReceipt, options: AssetOperationOptions, formatResult: ResultFormatter,
 ): Promise<WriteReceipt> {
   if (options.dryRun) return receipt;
-  if (!options.backupDirectory) throw new AppError('ARGUMENT_ERROR', 'An image upload backup directory is required.');
+  if (!options.backupDirectory) throw new AppError('ARGUMENT_ERROR', 'An asset upload backup directory is required.');
   const backupPath = (await backup(options.backupDirectory, upload.backupLabel, receipt.request, null))!;
   receipt = { ...receipt, backupPath };
-  const extension = upload.mimeType === 'image/png' ? '.png' : '.jpeg';
+  const extension = upload.mimeType === 'audio/mpeg' ? '.mp3' : '.' + upload.mimeType.split('/')[1];
   try { await writeFile(backupPath + extension, upload.bytes, { flag: 'wx', mode: 0o600 }); }
-  catch { throw new AppError('STORAGE_ERROR', 'Cannot save image backup; nothing uploaded.'); }
+  catch { throw new AppError('STORAGE_ERROR', 'Cannot save asset backup; nothing uploaded.'); }
 
   const form = new FormData();
   form.append('request', JSON.stringify(upload.metadata));
@@ -64,7 +64,7 @@ export async function createImageAsset(
     if (typeof operation.path === 'string' && /^operations\/[A-Za-z0-9_-]{1,200}$/.test(operation.path)) receipt.operationId = operation.path;
     if (receipt.operationId) {
       try { await writeFile(`${backupPath}.operation.json`, JSON.stringify({ operationId: receipt.operationId }), { flag: 'wx', mode: 0o600 }); }
-      catch { throw new AppError('STORAGE_ERROR', 'Image upload accepted, but its operation ID could not be saved. Inspect the returned operation ID before retrying.'); }
+      catch { throw new AppError('STORAGE_ERROR', 'Asset upload accepted, but its operation ID could not be saved. Inspect the returned operation ID before retrying.'); }
     }
     for (let attempt = 0; operation.done !== true && attempt < 10; attempt++) {
       if (!receipt.operationId) throw new AppError('INVALID_RESPONSE', 'Upload returned no valid operation ID.');
@@ -79,3 +79,5 @@ export async function createImageAsset(
     return saveWriteReceipt({ ...receipt, state: 'unverified', error: errorInfo(failure) });
   }
 }
+
+export { submitAssetUpload as createImageAsset };

@@ -72,22 +72,13 @@ function groupMenu(e, name) {
     [
       '删除分组',
       () => {
-        if (confirm('删除此分组并保留其中的音效？')) act('group delete', name);
+        if (confirm('删除此分组并保留其中的素材？')) act('group delete', name);
       },
     ],
   ]);
 }
 function trackMenu(e, t) {
-  const items = [
-    [
-      '设置别名',
-      () => {
-        const v = prompt('设置别名，留空恢复原名', t.alias);
-        if (v !== null) act('rename', t.id, v);
-      },
-    ],
-    ['选中此音效', () => act('select', t.id)],
-  ];
+  const items = [];
   for (const g of library.groups) {
     const inside = t.groups.includes(g);
     items.push([(inside ? '移出 · ' : '加入 · ') + g, () => act(inside ? 'group remove' : 'group add', g, t.id)]);
@@ -95,9 +86,9 @@ function trackMenu(e, t) {
   items.push(
     ['清理缓存', () => act('cache clear', t.id)],
     [
-      '从音效库删除',
+      '移除素材',
       () => {
-        if (confirm('从所有分组和音效库删除此音效？')) act('remove', t.id);
+        if (confirm('从所有分组移除此素材？')) act('remove', t.id);
       },
     ],
   );
@@ -106,11 +97,21 @@ function trackMenu(e, t) {
 function reveal(id) {
   $('t' + id)?.scrollIntoView({ block: 'nearest' });
 }
+const pages = new Map();
+bridge.addEventListener('message', ({ data }) => {
+  if (data.page) {
+    pages.set(data.page.group, data.page);
+    render();
+  }
+  if (data.page || data.error) document.querySelector('form button').disabled = false;
+});
+const zoom = $('zoom');
+zoom.onclick = () => zoom.close();
 function render() {
-  const { tracks, group, favorites, selected, groups, volume, loop } = library;
-  const visible = tracks.filter((t) => (!favorites || t.favorite) && (!group || t.groups.includes(group)));
-  $('heading').textContent = group || (favorites ? '收藏' : '全部音效');
-  $('count').textContent = visible.length + ' 个音效';
+  const { tracks, group, selected, groups, volume, loop } = library;
+  const visible = tracks.filter((t) => !group || t.groups.includes(group));
+  $('heading').textContent = group || '全部素材';
+  $('count').textContent = visible.length + ' 项';
   $('views').replaceChildren();
   $('groups').replaceChildren();
   function tab(svg, text, count, active, fn) {
@@ -118,10 +119,7 @@ function render() {
     b.append(node('span', text), node('small', count));
     return b;
   }
-  $('views').append(
-    tab('all', '全部音效', tracks.length, !group && !favorites, () => act('show', 'all')),
-    tab('star', '收藏', tracks.filter((t) => t.favorite).length, favorites, () => act('show', 'favorites')),
-  );
+  $('views').append(tab('all', '全部素材', tracks.length, !group, () => act('show', 'all')));
   for (const name of groups) {
     const b = tab('folder', name, tracks.filter((t) => t.groups.includes(name)).length, group === name, () =>
       act('group show', name),
@@ -133,6 +131,16 @@ function render() {
     $('groups').append(b);
   }
   const rows = document.createDocumentFragment();
+  const grid = node('div', '', 'grid');
+  const imageOnly = visible.length > 0 && visible.every((t) => t.kind === 'image');
+  document.querySelector('.labels').hidden = imageOnly;
+  $('nextPage').hidden = !pages.get(group)?.token;
+  $('nextPage').onclick = () => {
+    const page = pages.get(group);
+    $('nextPage').hidden = true;
+    act('search', page.query, page.type, page.token);
+  };
+  rows.append(grid);
   for (const t of visible) {
     const row = node('div', '', 'row' + (selected === t.id ? ' chosen' : ''));
     row.id = 't' + t.id;
@@ -144,8 +152,7 @@ function render() {
       e.preventDefault();
       trackMenu(e, t);
     };
-    const name = node('div', t.alias || t.name || t.id, 'name');
-    if (t.alias && t.name) name.append(node('em', t.name));
+    const name = node('div', t.name || t.id, 'name');
     name.title = t.name;
     const copy = button(
       '复制 ID',
@@ -165,6 +172,24 @@ function render() {
         : t.state === 'uncached'
           ? '下载'
           : '加载中';
+    if (t.kind === 'image') {
+      const card = node('div', '', 'card');
+      card.oncontextmenu = row.oncontextmenu;
+      if (ready) {
+        const img = node('img');
+        img.loading = 'lazy';
+        img.alt = t.name || t.id;
+        img.src = 'https://cache.example/' + t.id;
+        img.onclick = () => {
+          zoom.querySelector('img').src = img.src;
+          zoom.showModal();
+        };
+        card.append(img);
+      } else card.append(button(state, play, 'warn'));
+      card.append(name, copy);
+      grid.append(card);
+      continue;
+    }
     const duration = ready
       ? node('span', t.duration ? t.duration.toFixed(2) + ' s' : '…')
       : button(state, play, 'warn');
@@ -179,20 +204,18 @@ function render() {
       name,
       copy,
       duration,
-      button(
-        t.favorite ? '★' : '☆',
-        () => act(t.favorite ? 'favorite remove' : 'favorite add', t.id),
-        'star' + (t.favorite ? ' gold' : ''),
-      ),
       button('•••', (e) => trackMenu(e, t)),
     );
     rows.append(row);
   }
-  if (!visible.length)
-    rows.append(node('div', favorites ? '点击星标收藏喜欢的音效' : '粘贴素材 ID 或通过 Agent 导入音效', 'empty'));
-  $('tracks').replaceChildren(rows);
+  if (!visible.length) rows.append(node('div', '搜索音频、图片或导入素材 ID', 'empty'));
+  const list = $('tracks');
+  const top = list.dataset.group === group ? list.scrollTop : 0;
+  list.dataset.group = group;
+  list.replaceChildren(rows);
+  list.scrollTop = top;
   const track = tracks.find((t) => t.id === (current?.id || selected));
-  $('title').textContent = track?.alias || track?.name || track?.id || '选择音效试听';
+  $('title').textContent = track?.name || track?.id || '选择音效试听';
   $('toggle').innerHTML = icon(playing ? 'pause' : 'play', 21);
   $('toggle').title = playing ? '暂停' : '播放';
   $('loop').className = loop ? 'mint' : '';
@@ -211,10 +234,23 @@ $('more').onclick = (e) =>
       ]);
 $('cache').onclick = () => {
   const mb = library.tracks.reduce((n, t) => n + (t.bytes || 0), 0) / 1048576;
-  if (confirm('缓存占用 ' + mb.toFixed(2) + ' MB。清理所有缓存并保留音效库？')) act('cache clear');
+  if (confirm('缓存占用 ' + mb.toFixed(2) + ' MB。清理所有缓存并保留素材？')) act('cache clear');
+};
+$('kind').onchange = () => {
+  const ids = $('kind').value === 'ids';
+  $('ids').placeholder = ids ? '粘贴素材 ID' : '搜索工具箱';
+  document.querySelector('form button').textContent = ids ? '添加' : '搜索';
+  $('ids').maxLength = ids ? 10000 : 100;
 };
 document.querySelector('form').onsubmit = (e) => {
   e.preventDefault();
+  if ($('kind').value !== 'ids') {
+    const query = $('ids').value.trim();
+    if (!query) return;
+    document.querySelector('form button').disabled = true;
+    act('search', query, $('kind').value);
+    return;
+  }
   post({ op: 'preview', args: [$('ids').value], group: library.group || undefined });
   $('ids').value = '';
 };

@@ -1,3 +1,4 @@
+import { searchAssets } from '../assets/search.js';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
@@ -11,7 +12,7 @@ import { pipe } from './client.js';
 import { AudioLibrary, invalid, queries, query, type Request, type Track } from './library.js';
 
 const home = process.argv[2]!,
-  root = join(home, 'audio');
+  root = join(home, 'asset-preview');
 const server = createServer();
 server.on('error', (e: NodeJS.ErrnoException) => process.exit(e.code === 'EADDRINUSE' ? 2 : 1));
 server.listen(pipe(root), start);
@@ -21,8 +22,8 @@ function start() {
   function connect() {
     if (!client) {
       client = new ManagedCliAuth(new LocalStore(home))
-        .key(requiredAccess('audio preview'))
-        .then((apiKey) => new HttpClient({ apiKey }))
+        .key(requiredAccess('asset preview'))
+        .then((apiKey) => new HttpClient({ apiKey, intervalMs: 250 }))
         .catch((e) => {
           client = undefined;
           throw e;
@@ -32,7 +33,7 @@ function start() {
   }
   const library = new AudioLibrary(root, connect, () => send({ library: library.data }));
   const lib = library.data;
-  const host = spawn(fileURLToPath(new URL('./window/Audio.exe', import.meta.url)), [root], {
+  const host = spawn(fileURLToPath(new URL('./viewer/Audio.exe', import.meta.url)), [root], {
     windowsHide: false,
     env: {
       SystemRoot: process.env.SystemRoot,
@@ -80,6 +81,16 @@ function start() {
   const status = () => ({ open: true, pid: host.pid, ...lib, playback });
   async function run(r: Request, gui = false) {
     const { op, args } = r;
+    if (gui && op === 'search') {
+      const [query, type, token] = args;
+      if (!query || (type !== 'audio' && type !== 'image')) invalid('Choose audio or image.');
+      const result = await searchAssets(new HttpClient(), query, { type, limit: 20, pageToken: token });
+      if (!result.assets.length) invalid('未找到素材');
+      const group = (type === 'image' ? '图片 · ' : '音频 · ') + query;
+      library.change({ op: 'preview', args: result.assets.map((a) => a.assetId), group, items: result.assets });
+      send({ page: { query, type, group, token: result.nextPageToken } });
+      return;
+    }
     if (op === 'status') return status();
     if (queries.includes(op)) return query(lib, r);
     if (op === 'close') {
@@ -92,18 +103,19 @@ function start() {
       library.refreshNames();
       return status();
     }
-    if (op === 'show' && !['all', 'favorites'].includes(args[0]!)) invalid('Use all or favorites.');
+    if (op === 'show' && args[0] !== 'all') invalid('Use all.');
     if (op === 'seek' && (!Number.isFinite(Number(args[0])) || Number(args[0]) < 0))
       invalid('Expected positive seconds or zero.');
     if (['play', 'next', 'prev'].includes(op)) {
       const visible = lib.tracks.filter(
-        (t) => t.state === 'ready' && (!lib.group || t.groups.includes(lib.group)) && (!lib.favorites || t.favorite),
+        (t) => t.kind !== 'image' && t.state === 'ready' && (!lib.group || t.groups.includes(lib.group)),
       );
       const index = visible.findIndex((t) => t.id === (playback.id ?? lib.selected));
       const n = op === 'next' ? index + 1 : index < 0 ? visible.length - 1 : index - 1;
       const t =
         op === 'play' ? (query(lib, { op: 'get', args }) as Track) : visible[(n + visible.length) % visible.length];
-      if (!t || t.state !== 'ready') invalid('Audio unavailable. Check download status or retry.');
+      if (!t || t.kind === 'image' || t.state !== 'ready')
+        invalid('Audio unavailable. Check download status or retry.');
       library.change({ op: 'select', args: [t.id] });
       await control('play', t.id);
     } else if (['pause', 'stop', 'resume', 'seek'].includes(op)) await control(op, args[0]);

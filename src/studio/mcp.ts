@@ -13,6 +13,7 @@ export async function withStudioEdit<T>(
 
 export interface StudioEditSession {
   execute(code: string, timeoutMs?: number): Promise<unknown>;
+  insert(assetId: string, parentPath: string, assetName: string, assetType?: string): Promise<unknown>;
   save(): Promise<unknown>;
 }
 
@@ -77,6 +78,7 @@ export async function withStudioEditSession<T>(
     for (const block of result?.content ?? []) {
       try { return JSON.parse(block.text ?? ''); } catch { /* Some tools put a human summary before their JSON. */ }
     }
+    if (name === 'insert_asset' && result?.content?.length) return result.content[0]?.text;
     throw new AppError('INVALID_RESPONSE', `Studio MCP returned no JSON for ${name}.`);
   };
   try {
@@ -90,6 +92,7 @@ export async function withStudioEditSession<T>(
       const studioId = matches[0]?.id;
       if (studioId) return await run({
         execute: (code, timeoutMs) => tool('execute_luau', { studio_id: studioId, datamodel_type: 'Edit', code }, timeoutMs),
+        insert: (assetId, parentPath, assetName, assetType) => tool('insert_asset', { studio_id: studioId, assetId, parentPath, assetName, assetType }, 60_000),
         save: () => tool('save_place', { studio_id: studioId }, 30_000),
       });
       if (attempt < 19) await delay(250);

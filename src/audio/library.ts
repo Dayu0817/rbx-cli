@@ -1,27 +1,31 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseAssetId, readAssetAudio } from '../assets/download.js';
+import { parseAssetId, readAsset } from '../assets/download.js';
 import { AppError } from '../core/errors.js';
 import { HttpClient } from '../transport/http-client.js';
 
-export type Request = { op: string; args: string[]; group?: string; failed?: boolean };
+export type Request = {
+  items?: { assetId: string; name: string; typeId: number }[];
+  op: string;
+  args: string[];
+  group?: string;
+  failed?: boolean;
+};
 export type Track = {
   id: string;
   name: string;
-  alias: string;
-  favorite: boolean;
   groups: string[];
   state: 'queued' | 'loading' | 'ready' | 'failed' | 'uncached';
   error?: string;
   bytes?: number;
   duration?: number;
+  kind?: 'image' | 'audio';
   format?: string;
 };
 type Library = {
   tracks: Track[];
   groups: string[];
   group: string;
-  favorites: boolean;
   selected?: string;
   volume: number;
   loop: boolean;
@@ -45,10 +49,10 @@ export function ids(values: string[]) {
 }
 export function load(root: string): Library {
   const file = join(root, 'library.json');
-  if (!existsSync(file)) return { tracks: [], groups: [], group: '', favorites: false, volume: 75, loop: false };
+  if (!existsSync(file)) return { tracks: [], groups: [], group: '', volume: 75, loop: false };
   const data: Library = JSON.parse(readFileSync(file, 'utf8'));
   for (const t of data.tracks) {
-    if (parseAssetId(t.id) !== t.id) invalid('Invalid stored audio ID.');
+    if (parseAssetId(t.id) !== t.id) invalid('Invalid stored asset ID.');
     if (t.state === 'loading') t.state = 'queued';
     if (t.state === 'ready' && !existsSync(join(root, 'cache', t.id))) t.state = 'uncached';
   }
@@ -60,11 +64,9 @@ export function query(lib: Library, { op, args, group }: Request) {
   const tracks = lib.tracks.filter((t) => !group || t.groups.includes(group));
   switch (op) {
     case 'get':
-      return tracks.find((t) => t.id === parseAssetId(args[0]!)) ?? invalid('Unknown audio ID.');
+      return tracks.find((t) => t.id === parseAssetId(args[0]!)) ?? invalid('Unknown asset ID.');
     case 'list':
       return tracks;
-    case 'favorite list':
-      return tracks.filter((t) => t.favorite);
     case 'group list':
       return lib.groups.map((name) => ({ name, count: tracks.filter((t) => t.groups.includes(name)).length }));
     case 'cache status': {
@@ -75,7 +77,7 @@ export function query(lib: Library, { op, args, group }: Request) {
       return lib;
   }
 }
-export const queries = ['list', 'get', 'group list', 'favorite list', 'cache status', 'status'];
+export const queries = ['list', 'get', 'group list', 'cache status', 'status'];
 
 export class AudioLibrary {
   data: Library;
@@ -101,7 +103,10 @@ export class AudioLibrary {
 
   private pump() {
     while (this.active < 4) {
-      const t = this.data.tracks.find((t) => t.state === 'queued');
+      const { tracks, group } = this.data;
+      const t =
+        (group && tracks.find((t) => t.state === 'queued' && t.groups.includes(group))) ||
+        tracks.find((t) => t.state === 'queued');
       if (!t) break;
       t.state = 'loading';
       this.active++;
@@ -135,12 +140,17 @@ export class AudioLibrary {
     const current = () => this.data.tracks.includes(t) && t.state === 'loading';
     try {
       const http = await this.client();
-      const { data, info } = await readAssetAudio(http, t.id);
+      const { data, info } = await readAsset(http, t.id, {}, true);
       if (!current()) return;
       const path = join(this.cache, t.id);
       writeFileSync(path + '.tmp', data);
       renameSync(path + '.tmp', path);
-      Object.assign(t, { state: 'ready', format: info.format, bytes: data.length });
+      Object.assign(t, {
+        state: 'ready',
+        kind: 'imageAssetId' in info ? 'image' : 'audio',
+        format: info.format,
+        bytes: data.length,
+      });
       this.refreshNames();
     } catch (err) {
       if (!current()) return;
@@ -149,7 +159,7 @@ export class AudioLibrary {
     }
   }
 
-  change({ op, args, group, failed }: Request) {
+  change({ op, args, group, failed, items }: Request) {
     const d = this.data;
     const [a, b] = args;
     const checkGroup = (name: string) => (d.groups.includes(name) ? name : invalid('Unknown group.'));
@@ -159,13 +169,12 @@ export class AudioLibrary {
     };
     const view = (name: string) => {
       d.group = name;
-      d.favorites = false;
     };
-    const lookup = (id: string) => d.tracks.find((t) => t.id === id) ?? invalid('Unknown audio ID: ' + id);
+    const lookup = (id: string) => d.tracks.find((t) => t.id === id) ?? invalid('Unknown asset ID: ' + id);
     const values = ids(
       ['group add', 'group remove'].includes(op)
         ? args.slice(1)
-        : ['preview', 'remove', 'retry', 'cache clear', 'favorite add', 'favorite remove'].includes(op)
+        : ['preview', 'remove', 'retry', 'cache clear'].includes(op)
           ? args
           : [],
     );
@@ -181,15 +190,20 @@ export class AudioLibrary {
           : d.tracks.filter((t) => !group || t.groups.includes(group));
     switch (op) {
       case 'preview': {
-        if (!values.length) invalid('Enter at least one audio ID.');
+        if (!values.length) invalid('Enter at least one asset ID.');
         const name = group === undefined ? '' : label(group);
         if (name && !d.groups.includes(name)) addGroup(name);
         view(name);
         for (const id of values) {
           let t = d.tracks.find((t) => t.id === id);
           if (!t) {
-            t = { id, name: '', alias: '', favorite: false, groups: [], state: 'queued' };
+            t = { id, name: '', groups: [], state: 'queued' };
             d.tracks.push(t);
+          }
+          const item = items?.find((item) => item.assetId === id);
+          if (item && typeof item.name === 'string') {
+            t.name = item.name;
+            if (!t.format) t.kind = item.typeId === 3 ? 'audio' : 'image';
           }
           if (name && !t.groups.includes(name)) t.groups.push(name);
           if (['failed', 'uncached'].includes(t.state)) {
@@ -210,7 +224,6 @@ export class AudioLibrary {
         break;
       case 'show':
         view('');
-        d.favorites = a === 'favorites';
         break;
       case 'group rename':
       case 'group delete': {
@@ -232,17 +245,9 @@ export class AudioLibrary {
           else t.groups = t.groups.filter((n) => n !== a);
         }
         break;
-      case 'favorite add':
-      case 'favorite remove':
-        if (!values.length) invalid('Missing IDs.');
-        for (const t of targets) t.favorite = op === 'favorite add';
-        break;
-      case 'rename':
-        lookup(parseAssetId(a!)).alias = b ? label(b) : '';
-        break;
       case 'select': {
         const t = lookup(parseAssetId(a!));
-        if ((d.group && !t.groups.includes(d.group)) || (d.favorites && !t.favorite)) view('');
+        if (d.group && !t.groups.includes(d.group)) view('');
         d.selected = t.id;
         break;
       }

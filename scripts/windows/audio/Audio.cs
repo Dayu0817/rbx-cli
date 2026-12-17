@@ -18,7 +18,7 @@ class AudioWindow : Form {
     }
 
     AudioWindow(string root) {
-        Text = "RBX 音效试听器";
+        Text = "RBX 素材预览";
         var scale = CreateGraphics().DpiX / 96f;
         MinimumSize = new System.Drawing.Size((int)(800*scale), (int)(480*scale));
         Size = new System.Drawing.Size((int)(1040*scale), (int)(680*scale));

@@ -3,7 +3,7 @@
   <meta charset="utf-8" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'self'; connect-src https://cache.example; style-src 'self' 'unsafe-inline'"
+    content="default-src 'self'; img-src https://cache.example; connect-src https://cache.example; style-src 'self' 'unsafe-inline'"
   />
   <link rel="stylesheet" href="style.css" />
   <body>
@@ -11,7 +11,7 @@
       <header>
         <svg width="28" height="26" viewBox="0 0 28 26" stroke="#69efc0" stroke-width="3" stroke-linecap="round">
           <path d="M2 12v2m6-8v14m6-18v22m6-16v10m6-6v2" /></svg
-        >音效库
+        >素材预览
       </header>
       <div id="views"></div>
       <div class="caption">分组<button id="create" title="新建分组">＋</button></div>
@@ -21,12 +21,19 @@
     <main>
       <header><strong id="heading"></strong><small id="count"></small><button id="more">•••</button></header>
       <form>
-        <input id="ids" placeholder="输入或粘贴多个素材 ID" autocomplete="off" required /><button class="primary">
-          ＋ 添加
+        <select id="kind">
+          <option value="audio">音频</option>
+          <option value="image">图片</option>
+          <option value="ids">素材 ID</option>
+        </select>
+        <input id="ids" maxlength="100" placeholder="搜索工具箱" autocomplete="off" required /><button class="primary">
+          搜索
         </button>
       </form>
       <div class="row labels"><span></span><span>音效名称</span><span>素材 ID</span><span>时长</span></div>
       <div id="tracks"></div>
+      <button id="nextPage" hidden>加载更多</button>
+      <dialog id="zoom"><img alt="素材大图" /></dialog>
     </main>
     <footer>
       <div class="timeline">

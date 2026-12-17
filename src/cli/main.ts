@@ -2,7 +2,6 @@
 import { createGroupRole, checkGroupRoleCreation } from '../groups/create.js';
 import { Command, CommanderError } from 'commander';
 import { commandContext } from './context.js';
-import { registerAudio } from './commands/audio.js';
 import { registerAssetUploads } from './commands/assets.js';
 import { registerConfigs } from './commands/configs.js';
 import { registerAuthPermissions } from './commands/auth-permissions.js';
@@ -83,7 +82,7 @@ function api(key: string): RobloxApi { return new RobloxApi(new HttpClient({ api
 function service(client: RobloxApi): CatalogService { return new CatalogService(client, { signal: abort.signal, progress: message => { process.stderr.write(clean(message) + '\n'); } }); }
 function envWarning(): Warning[] { return process.env.ROBLOX_API_KEY !== undefined ? [{ code: 'ENV_KEY_OVERRIDES_STORED_KEY', message: 'ROBLOX_API_KEY takes precedence over the saved credential.' }] : []; }
 
-const asset = program.command('asset').description('Upload Roblox images and download original images or audio');
+const asset = program.command('asset').description('Toolbox: search, preview, insert, upload, download and grant Roblox assets');
 asset.command('download <assetId>').description('Download delivered PNG/JPEG or Ogg/MP3/WAV bytes, resolving XML Decal textures')
   .option('-o, --output <path>', 'Output file path (default: <assetId>.<detected extension>); never overwrites')
   .action(async (input: string, options) => {
@@ -95,8 +94,8 @@ asset.command('download <assetId>').description('Download delivered PNG/JPEG or 
     const kind = image ? 'image' : 'audio';
     emit(result, json(), `Saved original ${kind}: ${result.path}\n${dimensions}${result.format}, ${result.bytes} bytes\nSHA-256: ${result.sha256}`);
   });
-registerAssetUploads(asset, cloudContext);
-registerAudio(program, cloudContext, store);
+registerAssetUploads(asset, cloudContext, store);
+
 
 const group = program.command('group').description('Query and manage group member roles');
 async function groupClient() {

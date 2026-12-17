@@ -56,7 +56,7 @@ function exchange(path: string, request: Request) {
 
 export async function audioRequest(home: string, request: Request) {
   if (request.op === 'preview' && !ids(request.args).length) invalid('Enter at least one audio ID.');
-  const root = join(home, 'audio');
+  const root = join(home, 'asset-preview');
   if (process.platform === 'win32') {
     mkdirSync(root, { recursive: true });
     const path = pipe(root);
@@ -69,7 +69,7 @@ export async function audioRequest(home: string, request: Request) {
     return request.op === 'status' ? { open: false, ...lib, playback: { state: 'stopped' } } : query(lib, request);
   }
   if (process.platform !== 'win32') throw new AppError('UNSUPPORTED_PLATFORM', 'The audio window requires Windows.');
-  const host = fileURLToPath(new URL('./window/Audio.exe', import.meta.url));
+  const host = fileURLToPath(new URL('./viewer/Audio.exe', import.meta.url));
   if (!existsSync(host))
     throw new AppError(
       'UNSUPPORTED_PLATFORM',

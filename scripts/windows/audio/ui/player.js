@@ -43,7 +43,7 @@ async function scan() {
   if (scanning) return;
   scanning = true;
   for (const t of library.tracks) {
-    if (t.state === 'ready' && !t.duration) await decode(t.id).catch(() => {});
+    if (t.kind !== 'image' && t.state === 'ready' && !t.duration) await decode(t.id).catch(() => {});
   }
   scanning = false;
   if (library.tracks.some((t) => t.state === 'ready' && !t.duration && !buffers.has(t.id))) setTimeout(scan, 200);

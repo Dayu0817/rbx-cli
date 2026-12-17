@@ -37,7 +37,7 @@ export async function readAssetAudio(http: HttpClient, input: string) {
   return { data, info };
 }
 
-async function readAsset(
+export async function readAsset(
   http: HttpClient, input: string, options: AssetDownloadOptions, allowAudio: boolean,
 ): Promise<{ data: Buffer; info: ImageAsset | AudioAsset }> {
   const assetId = parseAssetId(input);
@@ -110,7 +110,7 @@ async function readAsset(
   throw new AppError('INVALID_RESPONSE', 'Too many Decal texture references.');
 }
 
-function audioFormat(data: Buffer): AudioAsset['format'] | null {
+export function audioFormat(data: Buffer): AudioAsset['format'] | null {
   if (data.length >= 28 && data.toString('latin1', 0, 4) === 'OggS' && data[4] === 0) {
     const packetStart = 27 + data[26]!;
     const codec = data.toString('latin1', packetStart, packetStart + 8);

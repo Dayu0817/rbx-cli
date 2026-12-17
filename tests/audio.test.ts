@@ -14,8 +14,7 @@ import { requiredAccess } from '../src/auth/managed-auth.js';
 test('batch IDs are normalized, deduplicated and validated before launch', async () => {
   assert.deepEqual(ids(['12,13，14', 'rbxassetid://12\n15']), ['12', '13', '14', '15']);
   await assert.rejects(audioRequest('unused', { op: 'preview', args: ['12', '../13'] }), { code: 'ARGUMENT_ERROR' });
-  assert.deepEqual(requiredAccess('audio preview'), requiredAccess('asset download'));
-  assert.deepEqual(requiredAccess('audio retry'), requiredAccess('asset download'));
+  assert.deepEqual(requiredAccess('asset preview'), requiredAccess('asset download'));
 });
 
 test('delivery body with 403 is a denial even for HTTP 200', async () => {
@@ -23,7 +22,7 @@ test('delivery body with 403 is a denial even for HTTP 200', async () => {
   await assert.rejects(readAssetAudio(http, '11'), { code: 'FORBIDDEN' });
 });
 
-test('membership is independent of the shared favorite, alias and cached record', async (t) => {
+test('membership is independent of the shared cached record', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'rbx-library-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   let calls = 0;
@@ -41,8 +40,6 @@ test('membership is independent of the shared favorite, alias and cached record'
   await setImmediate();
   assert.equal(calls, 2);
   assert.equal(lib.data.tracks[0]?.error, 'FORBIDDEN');
-  change('favorite add', '11');
-  change('rename', '11', '别名');
   change('group rename', 'A', 'C');
   assert.throws(() => change('group rename', 'C', 'B'));
   assert.throws(() => change('remove', '11', '333'));
@@ -51,8 +48,6 @@ test('membership is independent of the shared favorite, alias and cached record'
   const saved = load(root);
   assert.equal(saved.tracks.length, 2);
   assert.deepEqual(saved.tracks[0]?.groups, ['B']);
-  assert.equal(saved.tracks[0]?.favorite, true);
-  assert.equal(saved.tracks[0]?.alias, '别名');
   lib.change({ op: 'retry', args: [], failed: true, group: 'B' });
   await setImmediate();
   assert.equal(calls, 3);

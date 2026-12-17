@@ -100,3 +100,9 @@ export { uploadEventImage, getEventImageOperation } from './events/images.js';
 export type { EventImageOptions } from './events/images.js';
 export { eventRules, eventTextSummary, validateEventText } from './events/rules.js';
 export type { EventTextField } from './events/rules.js';
+
+export * from './assets/search.js';
+export * from './assets/batch.js';
+export * from './assets/insert.js';
+export {audioRequest as previewAssetRequest} from './audio/client.js';
+export {createSandboxUniverse} from './universes/sandbox.js';

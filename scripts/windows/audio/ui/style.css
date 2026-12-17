@@ -168,7 +168,7 @@ form {
 }
 .row {
   display: grid;
-  grid-template-columns: 46px minmax(0, 1fr) 31% 15% 36px 32px;
+  grid-template-columns: 46px minmax(0, 1fr) 31% 15% 32px;
   align-items: center;
   min-height: 54px;
   border-bottom: 1px solid var(--border);
@@ -297,7 +297,7 @@ kbd {
 }
 @media (max-width: 900px) {
   .row {
-    grid-template-columns: 36px minmax(0, 1fr) 152px 86px 30px 28px;
+    grid-template-columns: 36px minmax(0, 1fr) 152px 86px 28px;
   }
   .hint {
     width: 22%;
@@ -311,4 +311,63 @@ kbd {
   .controls {
     gap: 5px;
   }
+}
+
+[hidden],
+.grid:empty {
+  display: none;
+}
+select {
+  font: inherit;
+  background: #242629;
+  border: 1px solid #494d51;
+  border-radius: 7px;
+  padding: 10px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 14px;
+  padding: 6px 5px 16px;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 10px;
+  background: #242629;
+  overflow: hidden;
+}
+.card img,
+.card > .warn {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  background: #303235;
+  cursor: zoom-in;
+}
+.card .name {
+  padding: 10px 10px 2px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.card .copy {
+  font-size: 12px;
+  align-self: start;
+}
+#zoom {
+  background: #242629;
+  border: 0;
+  border-radius: 12px;
+  padding: 8px;
+}
+#zoom img {
+  display: block;
+  max-width: 88vw;
+  max-height: 85vh;
+  cursor: zoom-out;
+}
+#zoom::backdrop {
+  background: #000b;
 }

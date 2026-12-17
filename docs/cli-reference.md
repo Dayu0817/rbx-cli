@@ -262,20 +262,21 @@ rbx --json asset list --group 123456 --type animation --archived
 
 自动读完分页，返回 `count` 和 `assets`，每项包含字符串 `assetId` 和 `name`。分页出错时返回错误。会话缺失或失效退出码 4，权限不足退出码 5。SDK 导出 `listGroupAssets` 和 `groupAssetTypes`。 [Roblox ItemConfiguration API](https://create.roblox.com/docs/cloud/reference/domains/itemconfiguration.md)
 
-## 上传图片素材
+## 上传图片和音频素材
 
 ```powershell
+rbx asset upload ./sounds ./icon.png --user 123456 --dry-run
 rbx asset upload ./cover.png --name "Seasonal Cover" --group 123456 --dry-run
 rbx --json asset upload ./cover.png --name "Seasonal Cover" --group 123456
 rbx asset upload ./sticker.jpeg --type decal --name "Sticker" --user 123456
 rbx asset operation <operation-id>
 ```
 
-默认类型为 `image`，可选 `decal`。必须提供 `--name`，并从 `--group <id>` 和 `--user <id>` 中任选其一。可用 `--description` 填写简介。支持 PNG/JPEG，最大 20 MB，宽和高各小于 8000 像素。上传发送原始字节，保留尺寸和透明度。`--dry-run` 无需凭证，仅在本地校验并显示文件信息和归属。
+支持单文件、多文件、目录当前层，忽略目录内不支持的扩展名。默认用文件名去扩展名，单文件可传 --name。音频按 MP3、OGG、WAV、FLAC 扩展名识别并检查文件头，时长和额度由 Roblox 校验。图片默认 image，可传 --type decal。每个文件最大 20 MB。从 `--group <id>` 和 `--user <id>` 中任选其一。可用 `--description` 填写简介。支持 PNG/JPEG，最大 20 MB，宽和高各小于 8000 像素。上传发送原始字节，保留尺寸和透明度。`--dry-run` 无需凭证，仅在本地校验并显示文件信息和归属。
 
 上传使用 CLI 配置的 Open Cloud API Key。权限检查使用 `rbx auth check --for asset-upload`（`asset:read/write`）或 `rbx auth check --for asset-operation`（`asset:read`），实际 creator 权限由 Roblox 校验。
 
-提交前将请求摘要和原图写入应用数据目录的 `asset-backups/`。收到操作 ID 后先写入 `.operation.json`，再最多轮询十次；结果存入 `.result.json`。若返回 `pending` 或 `unverified`，退出码为 3。有操作 ID 时用 `asset operation` 继续查询，接受完整 `operations/…` 或裸 ID。没有操作 ID 时先到 Creator Dashboard 核对结果，再决定是否重传。
+提交前将请求摘要和原文件写入应用数据目录的 `asset-backups/`。收到操作 ID 后先写入 `.operation.json`，再最多轮询十次；结果存入 `.result.json`。若返回 `pending` 或 `unverified`，退出码为 3。有操作 ID 时用 `asset operation` 继续查询，接受完整 `operations/…` 或裸 ID。没有操作 ID 时先到 Creator Dashboard 核对结果，再决定是否重传。
 
 `verified` 表示创建操作已返回素材 ID。输出中的 `response.assetUri` 可填入 `ImageLabel.Image`；`response.moderationState` 单独显示 Roblox 返回的审核状态，实际加载还取决于审核和素材访问权限。SDK 导出 `uploadAssetImage` 和 `getAssetOperation`；实际上传须提供 `backupDirectory`。 [Roblox Assets 上传指南](https://create.roblox.com/docs/cloud/guides/usage-assets)
 
@@ -283,11 +284,11 @@ rbx asset operation <operation-id>
 
 ```powershell
 rbx asset grant 123456 rbxassetid://234567 --universe 345678 --dry-run
-rbx --json asset grant 123456 rbxassetid://234567 --universe 345678
+rbx --json asset grant 123456 rbxassetid://234567 --universe 345678 456789
 rbx auth check --for asset-grant
 ```
 
-每次向一个体验授予一项或多项素材的 `Use` 权限。传入数字 Universe ID 和一个或多个素材 ID，支持 `rbxassetid://` 写法并去重。支持动画、音频、图片、Decal、网格、模型和视频等官方允许的素材类型。体验授权是永久的。`--dry-run` 在本地校验和展示请求，无需凭证。
+可用 --universe 指定多个体验，支持本地游戏名或数字 Universe ID，按目标分批，每批最多 50 个素材。SDK 提供 grantAssets、uploadAssets。多批次和多文件返回数组，部分失败退出 3。传入目标 和一个或多个素材 ID，支持 `rbxassetid://` 写法并去重。支持动画、音频、图片、Decal、网格、模型和视频等官方允许的素材类型。体验授权是永久的。`--dry-run` 在本地校验和展示请求，无需凭证。
 
 提交使用 Open Cloud API Key，需 `asset-permissions:write`。Roblox 校验调用身份对素材与体验的权限。`results` 按输入顺序报告 `granted`、`failed`（附 API 错误码）或 `unconfirmed`。所有素材获 Roblox 回执确认时退出码为 0，批次中有失败或未确认时为 3。收到权限拒绝时为 5。写请求不自动重试。回执确认的是授权，素材实际加载可在目标体验中验证。
 
@@ -1102,29 +1103,25 @@ CLI 创建与修改回执新增 `data.validation`：`scope=local-text`、计数�
 
 服务端仍可能因审核、权限、名额、时间／Place 资格等拒绝输入。活动写入的 400 ProblemDetails 会显示经过凭证脱敏、控制字符清理和长度限制的诊断；若返回 `InvalidTitleOrDescriptionException`，提示查看规则并核实审核等服务端条件，不把该异常一律解释为超长，也不自动换文案或重试写入。
 
-## Windows 音效试听器
-
-需要 Windows x64 和 Microsoft Edge WebView2 Runtime。Windows 发布包自带窗口程序。源码运行先执行 `npm run build` 和 `./scripts/windows/build-audio.ps1`，再用 `node dist/cli/main.js` 代替 `rbx`。构建脚本从 NuGet 下载固定版本 WebView2 SDK 并验证 SHA-256，使用系统 .NET Framework 编译器。
+## 工具箱与 Windows 素材预览
 
 ```powershell
-rbx audio open
-rbx audio preview 123 456 --group "赛点"
-rbx --json audio status
-rbx audio list --group "赛点"
-rbx audio play 123
-rbx audio favorite add 123
-rbx --json audio favorite list
-rbx audio close
+rbx asset search "coin" --type audio --max-duration 3 --limit 20
+rbx asset search "coin" --type image --preview --group "金币图标"
+rbx asset search "wooden crate" --type model --sort Top
+rbx --json asset get 123 456
+rbx asset preview 123 456 --group "候选"
+rbx --json asset preview status
+rbx asset insert 123 --place 456 --parent ServerStorage --name Crate
 ```
 
-- 每个 `--home` 复用一个窗口。导入接受十进制 ID、`rbxassetid://` 和空白或逗号分隔的列表，自动创建指定分组。仅支持 Roblox 音频，不搜索或导入本地文件。输入框添加到当前分组，未指定分组时加入全部音效。
-- 下载使用 `legacy-asset:manage` 和实际素材访问权。最多四项并发，缓存位于应用数据目录 `audio/cache/`。原名通过公开素材详情补查，查不到时展示 ID。点击名称从头播放并中止上一条，空格暂停或继续。选择、别名、收藏、分组、音量和循环设置持久保存。
-- `preview` 与 `retry` 返回队列受理状态，退出 0 不表示所有音效可用。用 `rbx --json audio status` 查看 `data.tracks[].state`（queued、loading、ready、failed、uncached）、`error`、`duration`（秒）、`data.selected` 和 `data.playback`。下载完成后窗口异步解码，解码失败标为 failed。FORBIDDEN 表示无访问权限。关窗后查询不启动播放器，控制或修改库会打开窗口。
-- `audio list [--group <name>]`、`get <id>`、`select <id>`、`show all|favorites`、`rename <id> [alias]`（省略别名恢复原名）、`remove <ids...>`（删除库记录及缓存）、`retry <ids...>`、`retry --failed [--group <name>]`。
-- `audio group list`、`create <name>`、`show <name>`、`rename <name> <newName>`、`delete <name>`、`add|remove <name> <ids...>`。删除分组仅移除关系。分组右键管理，行尾菜单设置别名和分组。
-- `audio favorite add|remove <ids...>`、`favorite list [--group <name>]`。收藏和别名跨组共享。
-- `audio play <id>`、`pause`、`resume`、`stop`、`next`、`prev`、`seek <seconds>`、`loop on|off`、`volume <0-100>`。上下首在当前视图内跳过不可用项。
-- `audio cache status`、`audio cache clear [ids...]`。不传 ID 清空所有音频缓存，保留库记录。使用 `retry <ids...>` 重新下载。
+`search` 只查公开 Creator Store。类型有 audio、decal、model、meshpart、plugin、video、font。image 搜索 Decal，particle 和 vfx 为 Model 增加特效关键词。按页返回 1–100 条，使用 `--page-token` 传入上一页的 `nextPageToken`。可选 `--roblox`、`--user` 或 `--group-id` 限定创作者。音频支持按秒指定 `--min-duration` 与 `--max-duration`。排序见 `search --help`。公开详情 `get` 提供创作者类型、ID 及名称，不能据此确认授权资格。
+
+`--preview` 支持 audio、image、decal。`--group` 是本地分组，同名追加。下载需 `legacy-asset:manage` 和素材访问权。导入不自动播放。窗口可搜索、加载下一页、播放音效、放大图片和复制 ID。使用 `preview open/status/close/clear` 打开、查询、关闭或清理缓存。status 不启动窗口，查看 tracks 的 state 和 error 确认实际结果。新目录为 `asset-preview/`，保留旧目录，旧版 audio 命令已移除。
+
+`insert` 只对 Windows 官方 MCP 已连接的唯一 Edit 会话操作。目标须为现有点分路径。默认 ServerStorage。Image 直接创建 Decal，其他类型调用官方插入工具。按实际路径回读，同名追加序号。多 ID 时不可传 --name。遇到不明结果立即停止，退出 3，核对 marker 和目标后再决定是否重试。先检查第三方脚本与依赖。不会自动保存或发布。
+
+SDK 提供 searchAssets、getAssets、insertAssets、previewAssetRequest。测试记录见 [素材工具箱验证](asset-verification.md)。
 
 ## 创建群组角色
 

@@ -62,6 +62,9 @@ export class HttpClient {
         && options.body !== undefined && options.rawBody === undefined && options.form === undefined;
       const subscriptionUser = target.host === 'users.roblox.com' && target.pathname === '/v1/users/authenticated' && method === 'GET';
       const jsonBody = options.body !== undefined && options.rawBody === undefined && options.form === undefined;
+      const createSandbox = jsonBody && target.host === 'apis.roblox.com' && method === 'POST'
+        && target.pathname === '/universes/v1/universes/create'
+        && JSON.stringify(options.body) === '{"templatePlaceId":95206881}';
       const keyOperation = keyManagement && (
         (target.pathname === '/cloud-authentication/v1/apiKeys' && method === 'POST' && jsonBody)
         || (target.pathname === '/cloud-authentication/v1/apiKey' && (method === 'POST' || method === 'PATCH') && jsonBody)
@@ -76,7 +79,7 @@ export class HttpClient {
         || (subscription[2] === 'upload-image' && method === 'POST' && options.form !== undefined
           && options.body === undefined && options.rawBody === undefined)
       );
-      if ((!placeConfiguration && !createPlace && !removePlace && !subscriptionUser && !subscriptionOperation && !groupAssetList && !groupRoleOperation && !keyOperation && !badgeList)
+      if ((!placeConfiguration && !createSandbox && !createPlace && !removePlace && !subscriptionUser && !subscriptionOperation && !groupAssetList && !groupRoleOperation && !keyOperation && !badgeList)
         || (target.search && !groupAssetList && !badgeList && (!subscriptionList || !validSubscriptionListQuery(target.searchParams)))
         || target.hash || options.auth || options.rawResponse || options.validationDetails) {
         throw new AppError('ARGUMENT_ERROR', 'Cookie authentication is limited to supported Roblox endpoints.');
