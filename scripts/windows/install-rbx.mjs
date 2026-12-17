@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout } from 'node:timers/promises';
 
-const repository = 'Hollower233/roblox-cloud-cli';
+const repository = 'Hollower233/rbx-cli';
 const archiveName = 'rbx-windows.zip';
 const node = process.execPath;
 const npm = join(dirname(node), 'node_modules', 'npm', 'bin', 'npm-cli.js');
@@ -58,7 +58,7 @@ async function currentBuild(root) {
 async function request(url, fetchRelease, signal) {
   const timeout = AbortSignal.timeout(90_000);
   const response = await fetchRelease(url, {
-    headers: { 'User-Agent': 'roblox-cloud-cli-updater' },
+    headers: { 'User-Agent': 'rbx-cli-updater' },
     signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
   });
   if (!response.ok) throw new Error(`GitHub request failed with HTTP ${response.status}.`);

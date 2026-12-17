@@ -1,4 +1,4 @@
-# Roblox Cloud CLI 命令参考
+# RBX CLI 命令参考
 
 本手册记录 `rbx` 的命令用法、权限、输出格式与本地数据。项目概览见 [README](../README.md)。
 
@@ -8,9 +8,9 @@
 
 ### Windows 安装与自动更新
 
-从 [GitHub Releases](https://github.com/Hollower233/roblox-cloud-cli/releases/latest)
-下载 `install-rbx.mjs`。如果之前通过 `npm link` 安装，先运行
-`npm unlink -g @hollower233/roblox-cloud-cli`，移除旧的全局入口。
+从 [GitHub Releases](https://github.com/Hollower233/rbx-cli/releases/latest)
+下载 `install-rbx.mjs`。如果之前通过 `npm link` 安装旧包，先运行
+`npm unlink -g @hollower233/roblox-cloud-cli`，移除旧的全局入口。新版源码安装对应的卸载命令是 `npm unlink -g @hollower233/rbx-cli`。
 然后在下载目录运行：
 
 ```powershell
@@ -203,7 +203,7 @@ Windows 默认在 `%LOCALAPPDATA%/roblox-cloud-cli/`；其他平台使用 `$XDG_
 ## SDK
 
 ```ts
-import { HttpClient, RobloxApi, CatalogService } from '@hollower233/roblox-cloud-cli';
+import { HttpClient, RobloxApi, CatalogService } from '@hollower233/rbx-cli';
 
 const key = process.env.ROBLOX_API_KEY!;
 const api = new RobloxApi(new HttpClient({ apiKey: key }), key);
@@ -660,7 +660,7 @@ rbx --json localization write "Example Game" --file ./translations.json
 SDK：
 
 ```ts
-import { GameInfoLocalization, HttpClient } from '@hollower233/roblox-cloud-cli';
+import { GameInfoLocalization, HttpClient } from '@hollower233/rbx-cli';
 const localization = new GameInfoLocalization(new HttpClient({ apiKey }));
 const snapshot = await localization.read('123');
 await localization.write('123', { ja: { title: 'サンプルゲーム' } }, {
@@ -764,7 +764,7 @@ rbx experiments operation 123 OPERATION_ID
 `pending` 和 `unverified` 产生 warnings，CLI 退出 3。响应丢失时可能没有操作 ID，此时先通过实验列表/详情或配置草稿/历史核对结果。写操作不会自动重试，已知 HTTP 拒绝仍报正常错误；异步失败的结构化错误保留在 `response.error`。本地备份只供人工恢复和诊断，不承诺多个 API 的事务回滚。
 
 ```ts
-import { ConfigRepository, Experiments, HttpClient } from '@hollower233/roblox-cloud-cli';
+import { ConfigRepository, Experiments, HttpClient } from '@hollower233/rbx-cli';
 const http = new HttpClient({ apiKey });
 const configs = new ConfigRepository(http);
 const staged = await configs.setDraft('123', { exampleWaitSeconds: 0 }, {

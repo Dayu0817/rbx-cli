@@ -1,4 +1,4 @@
-# Roblox Cloud CLI
+# RBX CLI
 
 - 本仓库为独立 TypeScript CLI。默认不覆盖官方 `RobloxStudioBeta.exe`；Windows 上 `studio open` 会为当前版本生成同目录的 `RobloxStudioBeta_INTERNAL.exe`。
 - 项目系统记录在 AGENTS.md 与 CLAUDE.md 中保持一致。

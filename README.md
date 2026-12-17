@@ -1,4 +1,4 @@
-# ☁️ Roblox Cloud CLI
+# ☁️ RBX CLI
 
 用 `rbx` 在终端管理 Roblox 游戏。把发版、存档维护和本地化等重复操作写成命令，方便在多个游戏之间复用。
 
@@ -23,7 +23,7 @@
 
 需要 Node.js 22.13+（推荐 24）。
 
-Windows 用户可以从 [GitHub Releases](https://github.com/Hollower233/roblox-cloud-cli/releases/latest)
+Windows 用户可以从 [GitHub Releases](https://github.com/Hollower233/rbx-cli/releases/latest)
 下载 `install-rbx.mjs`，在下载目录运行一次 `node install-rbx.mjs`。安装后打开新终端运行
 `rbx --version`，版本号会带 `+build.<编号>`。后台更新器在登录 Windows 时自动启动，
 每小时检查更新。之前使用 `npm link` 的用户可在 [安装说明](docs/cli-reference.md#安装与启动) 查看迁移命令。
@@ -36,6 +36,18 @@ npm run build
 npm link
 rbx --help
 ```
+
+### AI Agent 开发指引
+
+安装 [roblox-dev Skill](skills/roblox-dev/SKILL.md)：
+
+```sh
+npx skills add Hollower233/rbx-cli --skill roblox-dev
+```
+
+安装 CLI 后执行 `rbx instructions` 获取完整开发指引。该命令离线运行，无需凭证。
+
+### 按需配置凭证
 
 Windows 上运行 `rbx auth cookie set`，输入 Roblox 会话 Cookie。CLI 会创建或接管名为 `RBX_CLI` 的个人 Key，并在业务命令需要时自动补齐权限。已有同名云端 Key 而本机缺少可用密钥时，初始化会重新生成密钥。配置后运行 `rbx universe scan` 建立游戏目录，再用 `rbx universe list` 查看。
 

@@ -1,8 +1,8 @@
 {
-  "name": "@hollower233/roblox-cloud-cli",
+  "name": "@hollower233/rbx-cli",
   "version": "0.1.0",
   "private": true,
-  "description": "Roblox Cloud CLI and SDK for credentials and a verified local universe catalog",
+  "description": "RBX CLI and TypeScript SDK for Roblox Studio, assets and experience management",
   "type": "module",
   "engines": {
     "node": ">=22.13.0"

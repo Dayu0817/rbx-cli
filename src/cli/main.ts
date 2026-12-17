@@ -54,7 +54,7 @@ let diagnostics: ReturnType<typeof countdownLog> | undefined;
 const abort = new AbortController();
 process.once('SIGINT', () => abort.abort());
 process.once('SIGTERM', () => abort.abort());
-const program = new Command().name('rbx').description('Roblox Cloud CLI: credentials and verified local universe catalogs.').version('0.1.0')
+const program = new Command().name('rbx').description('RBX CLI for Roblox Studio, assets and experience management.').version('0.1.0')
   .option('--home <directory>', 'Override the local application data directory')
   .option('--json', 'Emit one JSON object on stdout; partial result exits with 3')
   .exitOverride().configureOutput({ outputError: () => {} });

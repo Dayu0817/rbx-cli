@@ -89,7 +89,7 @@ export async function openStudioConnection(signal: AbortSignal) {
     throw new AppError('INVALID_RESPONSE', `Studio MCP returned no JSON for ${name}.`);
   };
   try {
-    await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'roblox-cloud-cli', version: '0.1.0' } });
+    await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'rbx-cli', version: '0.1.0' } });
     send({ method: 'notifications/initialized' });
   } catch (error) {
     dispose();
