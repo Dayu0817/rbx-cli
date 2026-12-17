@@ -57,41 +57,17 @@ rbx --help
 
 ```sh
 rbx auth cookie set
-rbx auth setup
-rbx auth set
-rbx auth status
-rbx auth clear
-rbx auth check
-rbx auth check --for devproduct-sync --universe 123456
-rbx auth check --for profile-clear --universe 123456 --datastore Default
+rbx auth refresh
+rbx auth cookie clear
 ```
 
-`auth cookie set` 是 Windows 新安装的配置入口。Cookie 和密钥由当前用户的 DPAPI 加密。CLI 默认使用个人 Key `RBX_CLI`。同名 Key 不存在时先创建，已有时复用本机的可用密钥。本机首次接管一把已有 Key 时会重新生成其密钥，旧密钥随即失效。已保存 Cookie 时可用 `auth setup` 重试初始化或修复本机绑定。
+Windows 首次使用云端功能时，用户在交互终端运行 `rbx auth cookie set` 并输入 Cookie。不要把 Cookie 或密钥发给 Agent。CLI 通过 Windows DPAPI 加密保存，自动创建或接管个人账号的 `RBX_CLI`。首次接管时若本机没有可用密钥，会重新生成并使旧密钥失效。已有托管密钥认证返回 401 时停止轮换。
 
-初始化及需要托管授权的业务命令按 CLI 完整权限清单补齐全局 `*`，覆盖账号有权操作的所有游戏和数据表，包括写入、删除和涉及 Robux 的操作。迁移时清理已覆盖的局部授权，保留额外权限及 IP 设置。新建托管 Key 允许任意 IPv4（`0.0.0.0/0`），请妥善保管。已有用户运行 `rbx auth setup` 升级，保留非空 IP 白名单。旧版空 IP 列表可能导致 401，可在 Dashboard 设置可信 IP，或用 `rbx auth setup --repair-empty-ip-list` 允许任意 IPv4。新密钥通过身份核验后才激活。遇到 HTTP 401 时检查凭证来源和 IP 设置，避免重复轮换。例行命令不会轮换密钥，`--dry-run` 也不会修改 Key 配置。调用业务接口仍需账号实际访问权。
+初始化、刷新和需要托管授权的业务命令按当前 CLI 权限清单补齐全局 `*`，覆盖可访问的游戏和数据表，包括写入、删除和涉及 Robux 的操作。清理已覆盖的局部授权，保留额外权限和非空 IP 白名单。新 Key 允许任意 IPv4。旧版空 IP 列表可能导致 401，可在 Dashboard 设置可信 IP，或明确运行 `rbx auth refresh --repair-empty-ip-list` 允许任意 IPv4。例行命令不轮换密钥，`--dry-run` 不修改权限。
 
-`auth set` 隐藏输入，联网验证后保存。Windows 使用当前 OS 用户的 DPAPI 加密，明文不会写入工具配置。`auth clear` 删除保存的凭证，保留目录缓存。
+`rbx auth refresh` 使用已保存的 Cookie 检查并修复权限，可能写入云端 Key 配置。成功时 `--json` 返回 `action`、`authenticated`、`permissionsVerified` 和 `businessAccessVerified: false`。配置回读和身份验证无法证明实际业务访问权。
 
-已有本地密钥文件时可使用 `rbx auth set --key-file <本地路径>`。此命令不删除原文件。不要把密钥文件加入 Git。
-
-环境变量 `ROBLOX_API_KEY` 优先于保存的凭证，可供 CI、临时测试以及 macOS/Linux 使用。第一版 macOS/Linux 尚未实现持久凭证存储，需使用该环境变量。不要通过命令行参数直接传入密钥。
-
-### Key 配置检查
-
-`auth check` 读取当前生效的 Key，仅调用官方 `POST https://apis.roblox.com/api-keys/v1/introspect` 检查配置，不执行任何业务写操作，也不修改本地凭证或目录。环境变量仍优先于本地 DPAPI。默认按全部功能汇总；推荐指定 `--for`，并为游戏相关功能提供 `--universe <ID或本地目录精确名称>`。DataStore 功能支持 `--datastore <精确名称>`，此参数必须与 `--universe` 一起使用。
-
-结果按每个操作的授权分别匹配，区分：
-
-- `configured`：所需操作已配置，且此项可识别的资源范围覆盖指定目标；不代表真实业务调用已验证成功。
-- `missing`：缺少 scope 或对应操作。
-- `out-of-scope`：操作存在，但返回的游戏或 DataStore 范围未覆盖目标。
-- `unknown`：缺少目标、DataStore 范围信息不全，或需要核实素材所属用户／群组，无法确认资源范围。
-
-Universe 范围支持 `*`；按 Roblox 用户 Key 规则，未设置游戏范围表示不限制游戏。DataStore 限制按同一条 `{ universeId, datastoreName }` 匹配，不能把不同游戏的授权拼接使用；单条范围中省略可选的 `datastoreName` 表示该游戏下全部 DataStore，完全未返回 `universeDatastores` 时不假定全部可访问。素材 Owner 范围保留为 `unknown`。账号、群组角色、素材访问权及接口其他限制仍由 Roblox 校验，检查不会读取玩家实际存档来验证。
-
-复制功能的 `datastore-copy` / `profile-copy` 检查目标游戏的 read/create/update。源游戏的 read 可用 `--for datastore-get` 检查。
-
-`auth check` 支持全局 `--json`，输出账号、Key 状态、配置状态、目标与逐功能权限诊断。已配置且可识别的范围全部通过时退出 0。缺权限、范围不匹配或范围未确认时退出 3。Key 禁用、过期或无凭证时退出 4。Roblox 拒绝检查时退出 5。未知功能和无效参数退出 2。
+`rbx auth cookie clear` 清除本机 Cookie、当前凭证、绑定及对应的托管密钥副本，保留游戏目录、其他密钥和云端 Key。它不撤销 Roblox 会话。CI 和非 Windows 环境仍可使用 `ROBLOX_API_KEY`。Windows 已绑定托管 Key 时忽略该变量，解除绑定后变量可再次生效。
 
 SDK：`permissionFeatures(featureId?)`、`checkKeyPermissions(identity, options?)`、`RobloxApi.inspectKey()`。`inspectKey()` 保留资源范围并返回禁用／过期状态；现有 `identity()` 继续拒绝禁用／过期 Key。离线验证：`tests/auth-permissions.test.ts`。参考：[Key 检查接口](https://create.roblox.com/docs/cloud/auth/api-keys)、[Roblox 权限说明](https://create.roblox.com/docs/cloud/reference/scopes)。
 
@@ -102,30 +78,6 @@ SDK：`permissionFeatures(featureId?)`、`checkKeyPermissions(identity, options?
 - `universe:read`：Cloud Universe 元数据读取。
 
 这些名称来自 Roblox 官方接口定义。虽命名为 manage，游戏目录命令调用的相关接口都是只读查询。DataStore 命令另需相应的读取、创建或更新权限。API Key 的 scope 和账号的实际游戏权限是两层约束。
-
-### 管理个人 API Key
-
-```powershell
-rbx auth keys list
-rbx auth keys get <key>
-rbx auth keys scopes --type legacy-universe.badge
-rbx auth keys create --name "Badge automation" --file .\key-settings.json --dry-run
-rbx auth keys update <key> --name "New name"
-rbx auth keys update <key> --file .\key-settings.json
-rbx auth keys duplicate <key> --name "Copy for development"
-rbx auth keys grant <key> legacy-universe.badge --operation manage-and-spend-robux --dry-run
-rbx auth keys grant <key> universe.place --operation read --target <universe-id>
-rbx auth keys revoke <key> universe.place --operation read --target <universe-id>
-rbx auth keys rotate <key-id>
-rbx auth keys use <key-id>
-rbx auth keys delete <key-id>
-```
-
-- 管理接口使用 `rbx auth cookie set` 提供的个人会话。列表与详情输出 Cloud Auth ID 和配置。支持按 ID 或精确名称选 Key，重名时使用 ID。重新生成和删除要求提供 ID。
-- JSON 文件支持 `name`、`description`、`enabled`、`expiresAt`、`allowedCidrs`、`scopes`。有效期使用带时区的 ISO 时间，`null` 表示无期限。每条 scope 包含 `scopeType`、`targetParts` 和 `operations`，可选 `allowAllOperations`。更新保留未指定的字段，文件提供 `scopes` 时整体替换权限。增减单项权限使用 `grant/revoke`，省略 `--target` 时使用通用目标 `*`。具体 scope 支持的目标类型见 `auth keys scopes`。
-- 云端写操作支持 `--dry-run`。创建预览完全离线，其他预览需要读取当前配置。正式写入后回读验证，结果未确认时退出码为 3。删除会永久吊销对应 Key，重新生成会使该 Key 的旧密钥失效。
-- 创建、复制和重新生成返回的密钥用 Windows DPAPI 保存到应用数据目录的 `managed-keys/`，命令输出只含配置与回执。用 `auth keys use <key-id>` 校验并切换 CLI 使用的本地 Key。环境变量 `ROBLOX_API_KEY` 优先于本机存储，切换前需清除该覆盖值。
-- SDK 导出 `ApiKeyManager`。生成密钥的方法需要调用方提供 `saveSecret(id, secret)` 安全存储回调，回执省略密钥。默认测试使用虚构数据。
 
 ## 游戏目录
 
@@ -232,7 +184,7 @@ npm pack --dry-run
 npm run test:live
 ```
 
-它测试编译后的 CLI，包括 auth status、scan、无 Key 的离线 list、add、refresh 和筛选；目录放在系统临时目录并在结束时清理。需要账号至少有一个可发现且可管理的游戏。不会修改远端游戏或 DataStore。GitHub Actions 仅跑离线测试，覆盖 Windows/Linux 与 Node 22/24。
+它测试编译后的 CLI，包括 scan、无 Key 的离线 list、add、refresh 和筛选；目录放在系统临时目录并在结束时清理。需要账号至少有一个可发现且可管理的游戏。不会修改远端游戏或 DataStore。GitHub Actions 仅跑离线测试，覆盖 Windows/Linux 与 Node 22/24。
 
 ## 扩展顺序
 
@@ -274,7 +226,7 @@ rbx asset operation <operation-id>
 
 支持单文件、多文件、目录当前层，忽略目录内不支持的扩展名。默认用文件名去扩展名，单文件可传 --name。音频按 MP3、OGG、WAV、FLAC 扩展名识别并检查文件头，时长和额度由 Roblox 校验。图片默认 image，可传 --type decal。每个文件最大 20 MB。从 `--group <id>` 和 `--user <id>` 中任选其一。可用 `--description` 填写简介。支持 PNG/JPEG，最大 20 MB，宽和高各小于 8000 像素。上传发送原始字节，保留尺寸和透明度。`--dry-run` 无需凭证，仅在本地校验并显示文件信息和归属。
 
-上传使用 CLI 配置的 Open Cloud API Key。权限检查使用 `rbx auth check --for asset-upload`（`asset:read/write`）或 `rbx auth check --for asset-operation`（`asset:read`），实际 creator 权限由 Roblox 校验。
+上传使用 CLI 配置的 Open Cloud API Key。上传需要 `asset:read/write`，操作查询需要 `asset:read`，实际 creator 权限由 Roblox 校验。
 
 提交前将请求摘要和原文件写入应用数据目录的 `asset-backups/`。收到操作 ID 后先写入 `.operation.json`，再最多轮询十次；结果存入 `.result.json`。若返回 `pending` 或 `unverified`，退出码为 3。有操作 ID 时用 `asset operation` 继续查询，接受完整 `operations/…` 或裸 ID。没有操作 ID 时先到 Creator Dashboard 核对结果，再决定是否重传。
 
@@ -285,7 +237,6 @@ rbx asset operation <operation-id>
 ```powershell
 rbx asset grant 123456 rbxassetid://234567 --universe 345678 --dry-run
 rbx --json asset grant 123456 rbxassetid://234567 --universe 345678 456789
-rbx auth check --for asset-grant
 ```
 
 可用 --universe 指定多个体验，支持本地游戏名或数字 Universe ID，按目标分批，每批最多 50 个素材。SDK 提供 grantAssets、uploadAssets。多批次和多文件返回数组，部分失败退出 3。传入目标 和一个或多个素材 ID，支持 `rbxassetid://` 写法并去重。支持动画、音频、图片、Decal、网格、模型和视频等官方允许的素材类型。体验授权是永久的。`--dry-run` 在本地校验和展示请求，无需凭证。
@@ -303,7 +254,7 @@ rbx --json asset download rbxassetid://123456 --output ./assets/hit.ogg
 
 支持 PNG、JPEG、Ogg、MP3 和 WAV。命令按文件内容识别格式，保存 Roblox 返回的原始字节。XML Decal 会解析纹理引用并下载对应图片。默认写入当前目录的 `<assetId>.<扩展名>`，JPEG 使用 `.jpg`。`--output` 可指定完整文件路径，已有文件不会被覆盖。
 
-使用已配置的 Open Cloud API Key，可通过 `rbx auth check --for asset-download` 检查 `legacy-asset:manage`。实际读取权限由 Roblox 按素材校验。JSON 回执提供 `assetId`、`path`、`format`、`bytes` 和 `sha256`，图片还提供 `imageAssetId`、`width` 和 `height`。SDK 提供通用的 `downloadAsset` 和只接受图片的 `downloadAssetImage`。
+使用已配置的 Open Cloud API Key，下载需要 `legacy-asset:manage`。实际读取权限由 Roblox 按素材校验。JSON 回执提供 `assetId`、`path`、`format`、`bytes` 和 `sha256`，图片还提供 `imageAssetId`、`width` 和 `height`。SDK 提供通用的 `downloadAsset` 和只接受图片的 `downloadAssetImage`。
 
 ## 清理本机游戏素材缓存（Windows）
 
@@ -1009,7 +960,6 @@ rbx badge disable <badge-id>
 rbx badge quota <game>
 rbx badge create <game> --name "First Win" --description "Win a round" --image .\badge.png --dry-run
 rbx badge create <game> --name "First Win" --image .\badge.png
-rbx auth check --for badge-create
 ```
 
 - `<game>` 支持 Universe ID 或本地托管游戏名称。免费额度按 UTC 天计算，可免凭证查询。创建使用 Open Cloud Key，权限为 `legacy-universe.badge:manage-and-spend-robux`。Roblox 不为此权限提供单体验范围，实际体验访问权由 Roblox 校验。
@@ -1046,8 +996,6 @@ rbx events upload-image ./festival.png --group 123456
 rbx events image-operation operations/example_operation
 rbx events update 9007199254740993123 --thumbnail 456789 --dry-run
 
-rbx auth check --for events-write --universe 123456
-rbx auth check --for events-image
 ```
 
 `<game>` 接受 Universe ID 或本地游戏目录精确名称。`get/update/delete` 直接使用活动 ID，不需要指定游戏；修改和删除先读取所属宇宙及原值。活动 ID 可超过 2^53，CLI 和 SDK 全程保留字符串，SDK 调用也必须传字符串。Place、群组和图片素材 ID 必须是正安全整数。

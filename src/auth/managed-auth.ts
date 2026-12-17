@@ -46,17 +46,13 @@ export class ManagedCliAuth {
   }
 
   /** Called explicitly during setup; routine commands never rotate a credential. */
-  async setup(cookie?: string, repairEmptyIpList = false): Promise<{ action: 'created' | 'reused' | 'rotated' | 'environment'; keyId?: string }> {
+  async setup(cookie?: string, repairEmptyIpList = false): Promise<{ action: 'created' | 'reused' | 'rotated'; keyId?: string }> {
     return this.local.locked(async () => {
       const saveCookie = () => cookie === undefined ? undefined : new CredentialStore(this.local.home, robloxCookieCredential).set(cookie);
-      if (process.env.ROBLOX_API_KEY !== undefined) {
-        await saveCookie();
-        return { action: 'environment' };
-      }
       const api = await this.manager(cookie);
       const matches = (await api.list()).filter(key => key.settings.name === managedCliKeyName);
       await saveCookie();
-      if (matches.length > 1) throw new AppError('ARGUMENT_ERROR', 'More than one personal Key is named RBX_CLI. Keep one exact match and rerun rbx auth setup.');
+      if (matches.length > 1) throw new AppError('ARGUMENT_ERROR', 'More than one personal Key is named RBX_CLI. Keep one exact match and rerun rbx auth refresh.');
       let issuedSecret: string | undefined;
       const saveSecret = async (id: string, secret: string) => {
         await managedKeySecretStore(this.local.home, id).set(secret);
@@ -75,7 +71,7 @@ export class ManagedCliAuth {
       const { enabled, expiresAt, allowedCidrs } = detail.settings;
       const emptyIpList = !allowedCidrs?.length;
       if (emptyIpList && !repairEmptyIpList) {
-        throw new AppError('AUTH_INVALID', 'RBX_CLI has an empty IP list. Set a trusted IP in Dashboard or run rbx auth setup --repair-empty-ip-list to allow any IPv4 address.');
+        throw new AppError('AUTH_INVALID', 'RBX_CLI has an empty IP list. Set a trusted IP in Dashboard or run rbx auth refresh --repair-empty-ip-list to allow any IPv4 address.');
       }
       const expired = !!expiresAt && Date.parse(expiresAt) <= Date.now();
       if (enabled === false || expired || emptyIpList) {
@@ -99,10 +95,10 @@ export class ManagedCliAuth {
       try { return await this.active().get(); }
       catch (error) {
         if (!(error instanceof AppError) || error.code !== 'AUTH_REQUIRED') throw error;
-        throw new AppError('AUTH_REQUIRED', 'Run rbx auth cookie set for managed setup, rbx auth setup with a saved Cookie, or rbx auth set for a manual API Key.');
+        throw new AppError('AUTH_REQUIRED', 'Run rbx auth cookie set or rbx auth refresh with a saved Cookie.');
       }
     };
-    if (readOnly || process.env.ROBLOX_API_KEY !== undefined || !access.length || !await this.local.managedKeyId()) return get();
+    if (readOnly || !access.length || !await this.local.managedKeyId()) return get();
     return this.local.locked(async () => {
       const secret = await get(), keyId = await this.local.managedKeyId();
       if (!keyId) return secret;
@@ -132,7 +128,7 @@ export class ManagedCliAuth {
     const stored = managedKeySecretStore(this.local.home, key.id);
     for (const slot of [stored, this.active()]) {
       try {
-        const secret = await slot.get();
+        const secret = await slot.getStored();
         const identity = await new RobloxApi(new HttpClient(this.httpOptions), secret).inspectKey();
         if (identity.enabled && !identity.expired && identity.keyName === managedCliKeyName && identity.userId === key.ownerId) return secret;
       } catch (error) {

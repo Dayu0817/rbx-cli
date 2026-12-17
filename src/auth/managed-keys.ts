@@ -228,10 +228,10 @@ export class ApiKeyManager {
   async ensureGrants(id: string, requested: ApiKeyGrant[], expectedName?: string): Promise<ApiKeyWriteResult> {
     const before = await this.get(id);
     if (expectedName !== undefined && before.settings.name !== expectedName) {
-      throw new AppError('AUTH_INVALID', 'The managed Key name changed. Run rbx auth setup to reconnect it.');
+      throw new AppError('AUTH_INVALID', 'The managed Key name changed. Run rbx auth refresh to reconnect it.');
     }
     if (before.settings.enabled === false || (before.settings.expiresAt && Date.parse(before.settings.expiresAt) <= Date.now())) {
-      throw new AppError('AUTH_INVALID', 'The managed API Key is disabled or expired. Run rbx auth setup.');
+      throw new AppError('AUTH_INVALID', 'The managed API Key is disabled or expired. Run rbx auth refresh.');
     }
     const scopes = structuredClone(before.settings.scopes ?? []);
     for (const grant of grants(requested)) {

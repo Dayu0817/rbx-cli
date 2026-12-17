@@ -50,7 +50,6 @@ async function runEvents(args: string[]): Promise<any[]> {
   });
 }
 try {
-  const status = await run(['auth', 'status']); assert.equal(status.data.enabled, true);
   const scan = await run(['universe', 'scan']);
   assert.ok(scan.data.games.length > 0, 'Smoke account needs at least one discoverable game');
   assert.ok(scan.data.games.every((g: any) => g.errors.length === 0 && typeof g.permissions.canManage === 'boolean'));
@@ -64,7 +63,7 @@ try {
   assert.equal(refreshed.data.games.length, scan.data.games.length); assert.ok(refreshed.data.refreshedAt);
   const filtered = await run(['universe', 'list', '--visibility', 'private', '--sort', 'ccu'], false);
   assert.ok(filtered.data.games.every((g: any) => g.visibility === 'PRIVATE' && g.permissions.canManage));
-  const commands = ['auth status', 'universe scan', 'offline list', 'universe add', 'universe refresh', 'filtered offline list'];
+  const commands = ['universe scan', 'offline list', 'universe add', 'universe refresh', 'filtered offline list'];
   // Doubly opt-in: this really changes the game icon. Folder needs e.g. 1min.png and now.png.
   const iconUniverse = process.env.RBX_LIVE_ICON_UNIVERSE, iconDir = process.env.RBX_LIVE_ICON_DIR;
   if (iconUniverse && iconDir) {

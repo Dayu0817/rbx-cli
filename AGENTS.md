@@ -34,19 +34,11 @@
 - 安装目录：`%LOCALAPPDATA%/roblox-cloud-cli-install`；业务凭证继续使用原应用数据目录。升级冒烟测试：`scripts/windows/upgrade-smoke.mjs`。
 - Windows 安装包支持 `rbx update` 立即更新和 `rbx update --check` 只读版本查询，注册在 `src/cli/commands/update.ts`，复用同一个更新器。
 
-## API Key 权限诊断
+## 个人 API Key 自动维护
 
-- 功能权限清单与差异检查：`src/auth/permissions.ts`；完整 Key 检查：`RobloxApi.inspectKey()`，保留资源范围且不拒绝禁用／过期状态；`identity()` 继续拒绝无效状态。
-- CLI：`src/cli/commands/auth-permissions.ts`，命令 `auth check [--for <feature>]`，支持 `--universe <id-or-name>`、`--datastore <name>`。内部权限映射和 SDK `permissionFeatures`、`checkKeyPermissions` 保留。
-- 清单离线；check 仅 introspect、不执行业务写操作，不把资源未知或配置通过视为真实业务访问已验证。退出码：0 配置通过，3 缺失／范围不匹配／未确认，4 Key 禁用或过期／无凭证，5 检查被拒绝。
-- 离线验证：`tests/auth-permissions.test.ts`，虚构响应 `tests/fixtures/key-introspection.mjs`。新增 API 功能时同步维护权限清单。
-
-## 个人 API Key 管理
-
-- Windows 用 `auth cookie set` 初始化 `RBX_CLI`，已有 Cookie 可用 `auth setup`。实现见 `src/auth/managed-auth.ts`。新建、接管及需要托管权限的业务命令按 permissionFeatures 全量配置全局 *，新 Key 允许任意 IPv4，已有非空 IP 设置和额外权限保留。空列表用 `auth setup --repair-empty-ip-list` 显式修复。真实测试设置 RBX_LIVE_MANAGED_AUTH=1 运行 scripts/managed-auth-smoke.ts。新密钥验证身份后激活，托管密钥认证返回 401 时停止轮换。CLI 保留 `ROBLOX_API_KEY` 和手动 Key 的路径。`--dry-run` 不修改权限。离线验证见 `tests/managed-auth.test.ts`。
-
-- `src/auth/managed-keys.ts` 使用 Roblox 会话管理个人 API Key。CLI 为 `auth keys`（`src/cli/commands/auth-keys.ts`），SDK 导出 `ApiKeyManager`。传输层仅允许已知 Key 管理请求。
-- 支持列表、详情、scope 目录、创建、编辑、复制、权限增减、重新生成和删除。Cloud Auth ID 用于删除与重新生成，写入支持预览和回读。生成的密钥用 DPAPI 存在应用数据目录下的 `managed-keys/`，用 `auth keys use` 切换当前 CLI Key。
+- CLI 仅保留 `auth cookie set`、`auth refresh`、`auth cookie clear`。用户在本机输入 Cookie，由 CLI 创建或接管个人 `RBX_CLI`。刷新会检查并修复权限。清除只移除本机 Cookie、当前凭证和对应托管副本，保留云端 Key 和其他密钥。Windows 已绑定托管 Key 时忽略 `ROBLOX_API_KEY`。
+- `src/auth/managed-auth.ts` 在初始化、刷新及需要授权的业务命令中按 `src/auth/permissions.ts` 全量补齐全局权限。新增 API 功能同步更新清单。`--dry-run` 不改权限。新 Key 允许任意 IPv4，非空 IP 白名单保留，空列表可用 `auth refresh --repair-empty-ip-list` 修复。新密钥验证身份后激活，托管密钥认证返回 401 时停止轮换。
+- SDK 保留 `ApiKeyManager`（`src/auth/managed-keys.ts`）、`permissionFeatures`、`checkKeyPermissions` 和 `RobloxApi.inspectKey()`。配置通过不代表业务访问已验证。离线测试见 `tests/managed-auth.test.ts`、`tests/auth-permissions.test.ts`。显式真实测试设置 RBX_LIVE_MANAGED_AUTH=1 运行 scripts/managed-auth-smoke.ts。
 - 离线验证见 `tests/managed-keys.test.ts`。
 
 ## DataStore

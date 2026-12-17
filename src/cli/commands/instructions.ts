@@ -4,6 +4,7 @@ import { emit } from '../output.js';
 const agentInstruction = `# Roblox 开发指引
 
 - 优先使用 \`rbx\` CLI，通过 \`--help\` 按需了解命令及用法。
+- 需要云端认证时由用户在本机运行 \`rbx auth cookie set\`，不要索取 Cookie 或密钥。已有会话可用 \`rbx auth refresh\` 修复权限。由 CLI 自动维护个人 RBX_CLI，不手动配置游戏授权或轮换密钥。
 - 使用 \`robloxstudio-mcp\` 操作 Studio，以 Place ID 确认目标实例，未打开时使用 \`rbx studio open --place <id>\`。
 
 项目上下文：

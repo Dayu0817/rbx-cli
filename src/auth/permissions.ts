@@ -103,8 +103,8 @@ const features: PermissionFeature[] = [
   feature('localization-read', '读取游戏标题和简介', ['localization read'], ['universe:read']),
   feature('localization-write', '修改游戏标题和简介', ['localization write'], ['universe:read', 'legacy-universe:manage', 'universe.place:write'], ['仅修改其他语言时无需 universe.place:write；源语言通过根 Place 修改。']),
   feature('local', '本机及公开查询功能', ['universe list', 'player', 'game', 'play', 'cache clear', 'studio open', 'studio patch', 'studio close', 'studio list', 'studio save', 'studio screenshot', 'icon status', 'instructions', 'game-localization', 'events categories', 'events rules'], [], ['本地缓存、玩家和游戏清单、公开游戏搜索、Player 启动及 Studio 本机操作无需 Roblox API Key。Studio 保存附加标题时需要 Key。游戏内本地化指令仅离线输出提示词。']),
-  feature('api-key-management', '管理个人 Roblox API Key', ['auth keys list', 'auth keys get', 'auth keys scopes', 'auth keys create', 'auth keys duplicate', 'auth keys update', 'auth keys grant', 'auth keys revoke', 'auth keys rotate', 'auth keys delete'], [],
-    ['通过 rbx auth cookie set 配置 Key 持有人的 Roblox 会话。Key 检查不验证会话权限。']),
+  feature('api-key-management', '自动维护个人 RBX_CLI', ['auth cookie set', 'auth cookie clear', 'auth refresh'], [],
+    ['使用本机 Roblox 会话维护 CLI 全局权限。']),
 ];
 
 /** Returns independent copies so SDK consumers cannot mutate the built-in catalog. */

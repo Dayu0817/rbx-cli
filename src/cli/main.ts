@@ -4,8 +4,6 @@ import { Command, CommanderError } from 'commander';
 import { commandContext } from './context.js';
 import { registerAssetUploads } from './commands/assets.js';
 import { registerConfigs } from './commands/configs.js';
-import { registerAuthPermissions } from './commands/auth-permissions.js';
-import { registerAuthKeys } from './commands/auth-keys.js';
 import { registerPlaces } from './commands/places.js';
 import { registerStudioRelease } from './commands/studio-release.js';
 import { registerStudioScreenshot } from './commands/studio-screenshot.js';
@@ -34,7 +32,7 @@ import { copyProfiles, resolveProfilePlayers, resolveProfileUniverse } from '../
 import { clearProfiles } from '../profiles/clear.js';
 import { profileHistory } from '../profiles/history.js';
 import { UserRestrictions, banBody } from '../moderation/restrictions.js';
-import { CredentialStore, robloxCookieCredential, validateKey } from '../auth/credentials.js';
+import { CredentialStore, robloxCookieCredential, managedKeySecretStore } from '../auth/credentials.js';
 import { ManagedCliAuth, requiredAccess, type ManagedAccess, type ManagedTarget } from '../auth/managed-auth.js';
 import { AppError, errorInfo, exitCode, id } from '../core/errors.js';
 import { HttpClient } from '../transport/http-client.js';
@@ -80,7 +78,6 @@ function renderPlayers(players: SavedPlayer[]): string {
 }
 function api(key: string): RobloxApi { return new RobloxApi(new HttpClient({ apiKey: key, signal: abort.signal }), key); }
 function service(client: RobloxApi): CatalogService { return new CatalogService(client, { signal: abort.signal, progress: message => { process.stderr.write(clean(message) + '\n'); } }); }
-function envWarning(): Warning[] { return process.env.ROBLOX_API_KEY !== undefined ? [{ code: 'ENV_KEY_OVERRIDES_STORED_KEY', message: 'ROBLOX_API_KEY takes precedence over the saved credential.' }] : []; }
 
 const asset = program.command('asset').description('Toolbox: search, preview, insert, upload, download and grant Roblox assets');
 asset.command('download <assetId>').description('Download delivered PNG/JPEG or Ogg/MP3/WAV bytes, resolving XML Decal textures')
@@ -201,61 +198,31 @@ localization.command('write <universe>').description('Write selected game-info f
     emit(result, json(), `${result.dryRun ? 'Preview' : 'Write'}: ${universeId}\n${result.results.map(row => `${row.languageCode}\t${row.field}\t${row.status}`).join('\n')}\n${result.dryRun ? 'Languages to add' : 'Languages added'}: ${result.addedLanguages.join(', ') || 'none'}${result.backupPath ? `\nBackup: ${result.backupPath}` : ''}`, warnings);
   });
 
-const auth = program.command('auth').description('Configure and validate API credentials');
-registerAuthPermissions(auth, { store, json, signal: abort.signal });
-registerAuthKeys(auth, { store, json, signal: abort.signal });
-const cookieAuth = auth.command('cookie').description('Manage the Roblox session cookie used by supported Dashboard operations');
+const auth = program.command('auth').description('Manage the Roblox session and automatic CLI permissions');
+const cookieAuth = auth.command('cookie').description('Set or clear local Roblox credentials');
 async function setupManagedAuth(cookie?: string, repairEmptyIpList = false) {
   const result = await new ManagedCliAuth(store(), { signal: abort.signal }).setup(cookie, repairEmptyIpList);
-  emit({ ...result, storage: 'Windows DPAPI' }, json(), `Managed Key setup: ${result.action}`, envWarning());
+  emit({ ...result, storage: 'Windows DPAPI', authenticated: true, permissionsVerified: true, businessAccessVerified: false },
+    json(), `RBX_CLI: ${result.action}. Authentication and global CLI grants verified. Business access not tested.`);
 }
-auth.command('setup').description('Create or reconnect RBX_CLI using the saved session')
+auth.command('refresh').description('Verify RBX_CLI and repair global CLI permissions using the saved Cookie')
   .option('--repair-empty-ip-list', 'Allow any IPv4 address only when the existing RBX_CLI IP list is empty')
   .action((options: { repairEmptyIpList?: boolean }) => setupManagedAuth(undefined, options.repairEmptyIpList));
-cookieAuth.command('set').description('Save a Roblox session and set up the managed RBX_CLI Key (global CLI permissions, new Keys allow any IPv4, Windows DPAPI)').action(async () => {
+cookieAuth.command('set').description('Save the Cookie and provision global CLI permissions (new Keys allow any IPv4)').action(async () => {
   if (!process.stdin.isTTY || !process.stderr.isTTY) throw new AppError('ARGUMENT_ERROR', 'Run rbx auth cookie set in an interactive terminal.');
   const cookie = await password({ message: 'Roblox .ROBLOSECURITY', mask: '*' }, { output: process.stderr, signal: abort.signal });
   await setupManagedAuth(cookie);
 });
-cookieAuth.command('clear').description('Remove the saved Roblox session cookie').action(async () => {
+cookieAuth.command('clear').description('Clear the local Cookie and active credentials without deleting the cloud Key').action(async () => {
   const local = store();
   await local.locked(async () => {
-    await local.clearManagedKeyId();
+    const keyId = await local.managedKeyId();
     await new CredentialStore(local.home, robloxCookieCredential).clear();
-  });
-  emit({ cleared: true }, json(), 'Removed the saved Roblox session cookie.');
-});
-auth.command('set').description('Validate and securely save a key (Windows DPAPI)')
-  .option('--key-file <path>', 'Read an existing local key file instead of prompting')
-  .action(async options => {
-    let key: string;
-    if (options.keyFile) {
-      try { key = validateKey(await readFile(resolve(options.keyFile), 'utf8')); }
-      catch (e) { if (e instanceof AppError) throw e; throw new AppError('ARGUMENT_ERROR', 'Cannot read the key file.'); }
-    } else {
-      if (!process.stdin.isTTY || !process.stdout.isTTY) throw new AppError('ARGUMENT_ERROR', 'Use --key-file when no interactive terminal is available.');
-      key = validateKey(await password({ message: 'Roblox API Key', mask: '*' }));
-    }
-    const identity = await api(key).identity(), local = store();
-    await local.locked(async () => {
-      const config = await local.config();
-      await local.clearManagedKeyId();
-      await new CredentialStore(local.home).set(key);
-      config.currentUserId = identity.userId; config.accounts[identity.userId] ??= { manualIds: [] };
-      await local.saveConfig(config);
-    });
-    emit({ userId: identity.userId, storage: 'Windows DPAPI' }, json(), `Saved encrypted API key for user ${identity.userId}.`, envWarning());
-  });
-auth.command('status').description('Validate the active key and show its scopes').action(async () => {
-  const local = store(), identity = await api(await new CredentialStore(local.home).get()).identity();
-  emit({ ...identity, source: process.env.ROBLOX_API_KEY !== undefined ? 'environment' : 'Windows DPAPI' }, json(), `User: ${identity.userId}\nEnabled: ${identity.enabled}\nExpired: ${identity.expired}\nScopes:\n${identity.scopes.map(s => `  ${s.name}: ${s.operations.join(', ')}`).join('\n')}`);
-});
-auth.command('clear').description('Remove the saved key; retain local catalogs').action(async () => {
-  const local = store(); await local.locked(async () => {
-    await local.clearManagedKeyId();
     await new CredentialStore(local.home).clear();
+    if (keyId) await managedKeySecretStore(local.home, keyId).clear();
+    await local.clearManagedKeyId();
   });
-  emit({ cleared: true }, json(), 'Removed the saved credential. Local catalogs were retained.', envWarning());
+  emit({ cleared: true }, json(), 'Cleared local Roblox credentials. Cloud Keys and catalogs retained.');
 });
 
 const universe = program.command('universe').description('Discover, refresh and inspect local game catalogs');

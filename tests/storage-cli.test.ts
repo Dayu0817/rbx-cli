@@ -49,7 +49,7 @@ test('compiled CLI list works offline with no key and stdout contains only JSON'
 }));
 test('CLI invalid arguments and missing auth return stable errors without echoing secrets', async () => temporary(async home => {
   const env = { ...process.env }; delete env.ROBLOX_API_KEY;
-  for (const [args, status, code] of [[['auth', 'status'], 4, 'AUTH_REQUIRED'], [['universe', 'add', '../9'], 2, 'ARGUMENT_ERROR'], [['--fictional-secret-value'], 2, 'ARGUMENT_ERROR']] as const) {
+  for (const [args, status, code] of [[['auth', 'refresh'], 4, 'AUTH_REQUIRED'], [['universe', 'add', '../9'], 2, 'ARGUMENT_ERROR'], [['--fictional-secret-value'], 2, 'ARGUMENT_ERROR']] as const) {
     const child = spawnSync(process.execPath, [resolve('dist/cli/main.js'), ...args, '--home', home, '--json'], { env, encoding: 'utf8' });
     assert.equal(child.status, status, child.stderr); assert.equal(JSON.parse(child.stdout).error.code, code); assert.ok(!child.stdout.includes('fictional-secret-value'));
   }

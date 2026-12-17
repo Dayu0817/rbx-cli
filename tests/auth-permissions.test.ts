@@ -4,9 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { checkKeyPermissions, permissionFeatures, HttpClient, RobloxApi, LocalStore, type Identity, type KeyScope } from '../src/index.js';
-import { savedCatalog, savedGame } from './fixtures/fake-api.js';
+import { checkKeyPermissions, permissionFeatures, HttpClient, RobloxApi, type Identity, type KeyScope } from '../src/index.js';
 
 const identity = (scopes: KeyScope[], state = {}): Identity => ({ userId: '100', enabled: true, expired: false, scopes, ...state });
 const product = (scopes: KeyScope[], universeId?: string) => checkKeyPermissions(identity(scopes), { feature: 'devproduct-sync', universeId });
@@ -95,38 +93,20 @@ test('introspection accepts unrestricted DataStore targets with omitted optional
     if (universeId !== '*') assert.equal(checkKeyPermissions(inspected, { feature: 'datastore-get', universeId: '456' }).configurationState, 'out-of-scope');
   }
 });
-test('compiled auth commands stay offline in fixtures, redact keys, return stable JSON and exit codes', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'rbx-auth-permissions-'));
+test('auth exposes only Cookie management and refresh, even with an environment Key', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'rbx-auth-commands-'));
   try {
-    const cli = (args: string[], mode = '') => spawnSync(process.execPath, ['--import', pathToFileURL(resolve('tests/fixtures/key-introspection.mjs')).href,
-      resolve('dist/cli/main.js'), 'auth', ...args, '--home', home, '--json'], {
-      encoding: 'utf8', env: { ...process.env, ROBLOX_API_KEY: 'fictional-permission-key', RBX_TEST_KEY_STATE: mode },
+    const cli = (...args: string[]) => spawnSync(process.execPath, [resolve('dist/cli/main.js'),
+      '--home', home, '--json', 'auth', ...args], {
+      encoding: 'utf8', env: { ...process.env, ROBLOX_API_KEY: 'fictional-permission-key' },
     });
-    assert.equal(cli(['permissions']).status, 2);
-    for (const [mode, universe, status, state] of [
-      ['', '123', 0, 'configured'], ['missing', '123', 3, 'missing'], ['', '456', 3, 'out-of-scope'], ['', undefined, 3, 'unknown'],
-      ['disabled', '123', 4, 'configured'], ['expired', '123', 4, 'configured'],
-    ] as const) {
-      const child = cli(['check', '--for', 'devproduct-sync', ...(universe ? ['--universe', universe] : [])], mode);
-      assert.equal(child.status, status, child.stdout + child.stderr); assert.equal(child.stderr, '');
-      assert.equal(JSON.parse(child.stdout).data.configurationState, state);
-      assert.ok(!child.stdout.includes('fictional-permission-key'));
+    for (const name of ['set', 'clear', 'status', 'keys', 'setup', 'check', 'permissions']) {
+      const child = cli(name);
+      assert.equal(child.status, 2, child.stdout + child.stderr);
+      assert.ok(!(child.stdout + child.stderr).includes('fictional-permission-key'));
     }
-    for (const args of [['check', '--for', 'bad'], ['check', '--datastore', 'Default'], ['check', '--universe', '0']]) {
-      assert.equal(cli(args).status, 2);
-    }
-    assert.equal(cli(['check'], 'denied').status, 5);
+    assert.equal(cli('refresh').status, 4);
+    assert.equal(cli('cookie', 'set').status, 2);
     assert.deepEqual(await readdir(home), []);
-    const noKeyEnv = { ...process.env }; delete noKeyEnv.ROBLOX_API_KEY;
-    for (const [args, status] of [[['permissions'], 2], [['check'], 4], [['check', '--for', 'bad'], 2]] as const) {
-      const child = spawnSync(process.execPath, [resolve('dist/cli/main.js'), 'auth', ...args, '--home', home, '--json'], { encoding: 'utf8', env: noKeyEnv });
-      assert.equal(child.status, status, child.stdout + child.stderr);
-    }
-    const local = new LocalStore(home), game = { ...savedGame(), universeId: '123', name: 'Fictional Game' };
-    await local.saveConfig({ schemaVersion: 1, currentUserId: '100', accounts: { '100': { manualIds: [] } } });
-    await local.saveCatalog(savedCatalog([game]));
-    const named = cli(['check', '--for', 'devproduct-sync', '--universe', 'Fictional Game']);
-    assert.equal(named.status, 0, named.stdout + named.stderr);
-    assert.equal(JSON.parse(named.stdout).data.universeId, '123');
   } finally { await rm(home, { recursive: true, force: true }); }
 });

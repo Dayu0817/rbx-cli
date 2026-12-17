@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { readFile, mkdir, writeFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { LocalStore } from '../storage/store.js';
 import { AppError } from '../core/errors.js';
 
 // Windows DPAPI binds encrypted key material to the current OS user. Plaintext is
@@ -35,7 +36,7 @@ export function validateRobloxCookie(value: string): string {
   return cookie;
 }
 export interface CredentialSlot { file: string; env?: string; setCommand: string; validate?: (value: string) => string }
-export const robloxCredential: CredentialSlot = { file: 'credential.dpapi', env: 'ROBLOX_API_KEY', setCommand: 'rbx auth set' };
+export const robloxCredential: CredentialSlot = { file: 'credential.dpapi', env: 'ROBLOX_API_KEY', setCommand: 'rbx auth cookie set' };
 export const deepseekCredential: CredentialSlot = { file: 'deepseek.dpapi', env: 'DEEPSEEK_API_KEY', setCommand: 'rbx deepseek auth set' };
 export const robloxCookieCredential: CredentialSlot = {
   file: 'cookie.dpapi', setCommand: 'rbx auth cookie set', validate: validateRobloxCookie,
@@ -43,7 +44,7 @@ export const robloxCookieCredential: CredentialSlot = {
 export function managedKeySecretStore(home: string, keyId: string): CredentialStore {
   if (!/^[A-Za-z0-9_-]{1,150}$/.test(keyId)) throw new AppError('ARGUMENT_ERROR', 'Invalid managed API Key ID.');
   return new CredentialStore(join(home, 'managed-keys'), {
-    file: `${keyId}.dpapi`, setCommand: 'rbx auth keys create, duplicate, or rotate',
+    file: `${keyId}.dpapi`, setCommand: 'rbx auth refresh',
   });
 }
 export class CredentialStore {
@@ -51,7 +52,13 @@ export class CredentialStore {
   async get(): Promise<string> {
     const validate = this.slot.validate ?? validateKey;
     const env = this.slot.env === undefined ? undefined : process.env[this.slot.env];
-    if (env !== undefined) return validate(env);
+    if (env !== undefined && (this.slot !== robloxCredential || process.platform !== 'win32'
+      || !await new LocalStore(this.home).managedKeyId())) return validate(env);
+    return this.getStored();
+  }
+  /** Setup must never adopt a credential injected by the calling shell. */
+  async getStored(): Promise<string> {
+    const validate = this.slot.validate ?? validateKey;
     try { return validate(await protect(await readFile(join(this.home, this.slot.file), 'utf8'), true)); }
     catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
