@@ -68,7 +68,7 @@ rbx auth check --for profile-clear --universe 123456 --datastore Default
 
 `auth cookie set` 是 Windows 新安装的配置入口。Cookie 和密钥由当前用户的 DPAPI 加密。CLI 默认使用个人 Key `RBX_CLI`。同名 Key 不存在时先创建，已有时复用本机的可用密钥。本机首次接管一把已有 Key 时会重新生成其密钥，旧密钥随即失效。已保存 Cookie 时可用 `auth setup` 重试初始化或修复本机绑定。
 
-托管模式按业务命令补齐权限。游戏和 DataStore 命令在已知目标时按资源追加 scope，只支持通用目标的权限使用 `*`。原有权限和其他配置保留。例行命令不会轮换密钥，`--dry-run` 也不会修改 Key 配置。调用业务接口仍需账号实际访问权。
+初始化及需要托管授权的业务命令按 CLI 完整权限清单补齐全局 `*`，覆盖账号有权操作的所有游戏和数据表，包括写入、删除和涉及 Robux 的操作。迁移时清理已覆盖的局部授权，保留额外权限及 IP 设置。新建托管 Key 允许任意 IPv4（`0.0.0.0/0`），请妥善保管。已有用户运行 `rbx auth setup` 升级，保留非空 IP 白名单。旧版空 IP 列表可能导致 401，可在 Dashboard 设置可信 IP，或用 `rbx auth setup --repair-empty-ip-list` 允许任意 IPv4。新密钥通过身份核验后才激活。遇到 HTTP 401 时检查凭证来源和 IP 设置，避免重复轮换。例行命令不会轮换密钥，`--dry-run` 也不会修改 Key 配置。调用业务接口仍需账号实际访问权。
 
 `auth set` 隐藏输入，联网验证后保存。Windows 使用当前 OS 用户的 DPAPI 加密，明文不会写入工具配置。`auth clear` 删除保存的凭证，保留目录缓存。
 

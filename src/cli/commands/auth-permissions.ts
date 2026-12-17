@@ -31,9 +31,16 @@ export function registerAuthPermissions(auth: Command, context: { store(): Local
         }
       }
       const key = await new CredentialStore(local.home).get();
-      const identity = await new RobloxApi(new HttpClient({ signal: context.signal }), key).inspectKey();
+      const source = process.env.ROBLOX_API_KEY !== undefined ? 'environment' : 'Windows DPAPI';
+      const identity = await new RobloxApi(new HttpClient({ signal: context.signal }), key).inspectKey().catch(error => {
+        if (error instanceof AppError && error.httpStatus === 401) {
+          const hint = source === 'environment' ? 'ROBLOX_API_KEY 优先于本机托管 Key。' : '请核对本机绑定和 Key 的 IP 限制。';
+          throw new AppError('AUTH_INVALID', `HTTP 401 (${source})。${hint}无法确认权限配置，请勿仅凭 401 反复轮换密钥。`, 401);
+        }
+        throw error;
+      });
       const selection: PermissionCheckOptions = { feature: options.for, universeId, datastore: options.datastore };
-      const result = { ...checkKeyPermissions(identity, selection), source: process.env.ROBLOX_API_KEY !== undefined ? 'environment' : 'Windows DPAPI', dashboard, disclaimer };
+      const result = { ...checkKeyPermissions(identity, selection), source, dashboard, disclaimer };
       const warnings = [];
       if (result.keyState !== 'active') warnings.push({ code: 'AUTH_INVALID', message: 'Key 已禁用或过期。权限配置不代表 Key 可用。' });
       for (const item of result.features) {

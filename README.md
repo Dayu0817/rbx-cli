@@ -49,7 +49,7 @@ npx skills add Hollower233/rbx-cli --skill roblox-dev
 
 ### 按需配置凭证
 
-Windows 上运行 `rbx auth cookie set`，输入 Roblox 会话 Cookie。CLI 会创建或接管名为 `RBX_CLI` 的个人 Key，并在业务命令需要时自动补齐权限。已有同名云端 Key 而本机缺少可用密钥时，初始化会重新生成密钥。配置后运行 `rbx universe scan` 建立游戏目录，再用 `rbx universe list` 查看。
+Windows 上运行 `rbx auth cookie set`，输入 Roblox 会话 Cookie。CLI 会创建或接管名为 `RBX_CLI` 的个人 Key，一次性授予 CLI 清单中所有操作的全局权限（包括写入、删除及涉及 Robux 的权限）。新建托管 Key 允许任意 IPv4（`0.0.0.0/0`），请妥善保管。已有用户运行 `rbx auth setup` 升级，保留非空 IP 白名单。旧版空 IP 列表可能导致 401，可在 Dashboard 设置可信 IP，或用 `rbx auth setup --repair-empty-ip-list` 允许任意 IPv4。新密钥通过身份核验后才激活。已有同名云端 Key 而本机缺少可用密钥时，初始化会重新生成密钥。配置后运行 `rbx universe scan` 建立游戏目录，再用 `rbx universe list` 查看。
 
 手动管理 Key 可用 `rbx auth set`。CI 或 macOS/Linux 可以使用 `ROBLOX_API_KEY`。用 `rbx auth check` 检查当前生效的 Key 和权限。
 

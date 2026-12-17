@@ -242,6 +242,17 @@ export class ApiKeyManager {
       if (exact) exact.operations.push(...missing);
       else scopes.push({ ...grant, operations: missing });
     }
+    // Remove only explicit local operations now covered by the managed global plan.
+    for (const grant of requested) {
+      if (grant.targetParts.length !== 1 || grant.targetParts[0] !== '*') continue;
+      for (let i = scopes.length - 1; i >= 0; i--) {
+        const local = scopes[i]!;
+        if (local.scopeType !== grant.scopeType || local.allowAllOperations || !local.targetParts.length
+          || coversTargets(local.targetParts, grant.targetParts)) continue;
+        local.operations = local.operations.filter(op => !grant.operations.includes(op));
+        if (!local.operations.length) scopes.splice(i, 1);
+      }
+    }
     return this.patch(before, { ...before.settings, scopes }, {});
   }
 

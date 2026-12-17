@@ -43,7 +43,7 @@
 
 ## 个人 API Key 管理
 
-- Windows 用 `auth cookie set` 初始化 `RBX_CLI`，已有 Cookie 可用 `auth setup`。实现见 `src/auth/managed-auth.ts`。首次接管已有 Key 且本机没有可用密钥时轮换，例行业务命令按内部映射追加缺失权限。CLI 保留 `ROBLOX_API_KEY` 和手动 Key 的路径。`--dry-run` 不修改权限。离线验证见 `tests/managed-auth.test.ts`。
+- Windows 用 `auth cookie set` 初始化 `RBX_CLI`，已有 Cookie 可用 `auth setup`。实现见 `src/auth/managed-auth.ts`。新建、接管及需要托管权限的业务命令按 permissionFeatures 全量配置全局 *，新 Key 允许任意 IPv4，已有非空 IP 设置和额外权限保留。空列表用 `auth setup --repair-empty-ip-list` 显式修复。真实测试设置 RBX_LIVE_MANAGED_AUTH=1 运行 scripts/managed-auth-smoke.ts。新密钥验证身份后激活，托管密钥认证返回 401 时停止轮换。CLI 保留 `ROBLOX_API_KEY` 和手动 Key 的路径。`--dry-run` 不修改权限。离线验证见 `tests/managed-auth.test.ts`。
 
 - `src/auth/managed-keys.ts` 使用 Roblox 会话管理个人 API Key。CLI 为 `auth keys`（`src/cli/commands/auth-keys.ts`），SDK 导出 `ApiKeyManager`。传输层仅允许已知 Key 管理请求。
 - 支持列表、详情、scope 目录、创建、编辑、复制、权限增减、重新生成和删除。Cloud Auth ID 用于删除与重新生成，写入支持预览和回读。生成的密钥用 DPAPI 存在应用数据目录下的 `managed-keys/`，用 `auth keys use` 切换当前 CLI Key。

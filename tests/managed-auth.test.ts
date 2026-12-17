@@ -9,15 +9,15 @@ import { ManagedCliAuth, planManagedGrants, requiredAccess } from '../src/auth/m
 import { CredentialStore } from '../src/auth/credentials.js';
 import { LocalStore } from '../src/storage/store.js';
 
-test('plans known resources and merges operations required by the same command', () => {
-  assert.deepEqual(planManagedGrants(requiredAccess('badge create', { universeId: '123' })), [
-    { scopeType: 'legacy-universe.badge', targetParts: ['*'], operations: ['manage-and-spend-robux'] },
-  ]);
-  assert.deepEqual(planManagedGrants(requiredAccess('profile-history')), []);
-  assert.deepEqual(planManagedGrants(requiredAccess('profile history', { universeId: '123', datastore: 'Default' })), [
-    { scopeType: 'universe-datastores.versions', targetParts: ['123', 'Default'], operations: ['list'] },
-    { scopeType: 'universe-datastores.objects', targetParts: ['123', 'Default'], operations: ['read'] },
-  ]);
+import { permissionFeatures } from '../src/auth/permissions.js';
+
+test('managed plan covers exactly the CLI operations globally', () => {
+  const plan = planManagedGrants();
+  assert.ok(plan.length > 1);
+  assert.equal(new Set(plan.map(g => g.scopeType)).size, plan.length);
+  assert.ok(plan.every(g => !g.allowAllOperations && g.targetParts.join() === '*'));
+  assert.deepEqual(plan.flatMap(g => g.operations.map(op => g.scopeType + ':' + op)).sort(),
+    [...new Set(permissionFeatures().flatMap(f => f.requirements.map(r => r.scope)))].sort());
 });
 
 const skip = process.platform !== 'win32' || process.env.ROBLOX_API_KEY !== undefined;
@@ -66,19 +66,33 @@ test('Cookie setup creates once, grants missing permissions, and rotates once on
   const options = { fetch: fetcher, retries: 0, intervalMs: 0 };
   const original = new ManagedCliAuth(first, options);
   assert.deepEqual(await original.setup('fixture-cookie'), { action: 'created', keyId: remoteId });
-  assert.deepEqual(await original.setup(), { action: 'reused', keyId: remoteId });
+  const full = planManagedGrants().map(g => ({ ...g, allowAllOperations: false }));
+  assert.deepEqual(config?.scopes, full);
+  assert.deepEqual(config?.allowedCidrs, ['0.0.0.0/0']);
+  config!.allowedCidrs = [];
+  await assert.rejects(original.setup(), /repair-empty-ip-list/);
+  assert.equal(updates, 0);
+  assert.equal((await original.setup(undefined, true)).action, 'reused');
+  assert.deepEqual(config?.allowedCidrs, ['0.0.0.0/0']);
+  config!.scopes = [{ scopeType: 'universe.place', targetParts: ['123'], operations: ['read'] }];
+  config!.allowedCidrs = ['192.0.2.1/32'];
+  assert.deepEqual(await original.setup(undefined, true), { action: 'reused', keyId: remoteId });
 
+  assert.deepEqual(config?.scopes, full);
+  assert.deepEqual(config?.allowedCidrs, ['192.0.2.1/32']);
+  config!.scopes = full.slice(1);
   const read = requiredAccess('datastore get', { universeId: '123', datastore: 'Inventory' });
   const beforePreview = contacts;
   assert.equal(await original.key(read, true), 'fixture-created-secret');
   assert.equal(contacts, beforePreview);
   assert.equal(await original.key(read), 'fixture-created-secret');
   await original.key(read);
-  assert.equal(updates, 1);
-  assert.deepEqual(config?.scopes, [
-    { scopeType: 'universe', targetParts: ['*'], operations: ['read'], allowAllOperations: false },
-    { scopeType: 'universe-datastores.objects', targetParts: ['123', 'Inventory'], operations: ['read'], allowAllOperations: false },
-  ]);
+  assert.equal(updates, 3);
+  assert.deepEqual(config?.scopes, [...full.slice(1), full[0]]);
+  currentSecret = 'fixture-rejected';
+  await assert.rejects(original.setup(), { code: 'AUTH_INVALID' });
+  assert.equal(rotations, 0);
+  currentSecret = 'fixture-created-secret';
 
   const fresh = new ManagedCliAuth(second, options);
   assert.deepEqual(await fresh.setup('fixture-cookie'), { action: 'rotated', keyId: remoteId });
@@ -86,11 +100,12 @@ test('Cookie setup creates once, grants missing permissions, and rotates once on
   assert.equal(await new CredentialStore(second.home).get(), 'fixture-rotated-secret');
   assert.equal(creates, 1);
   assert.equal(rotations, 1);
-  assert.equal(updates, 1);
+  assert.equal(updates, 3);
 
   const fixture = join(newHome, 'managed-command-fixture.mjs');
   await writeFile(fixture, `
 let settings = ${JSON.stringify(config)};
+settings.scopes = [];
 let updated = false;
 globalThis.fetch = async (input, init) => {
   const path = new URL(input).pathname;
@@ -98,7 +113,7 @@ globalThis.fetch = async (input, init) => {
     const body = JSON.parse(init.body);
     if (init.method !== 'PATCH' || body.cloudAuthId !== '${remoteId}') throw new Error('Unexpected settings update');
     settings = body.cloudAuthUserConfiguredProperties;
-    updated = settings.scopes.some(grant => grant.scopeType === 'universe-datastores.objects' && JSON.stringify(grant.targetParts) === '["456","Receipts"]' && grant.operations.includes('read'));
+    updated = settings.scopes.some(grant => grant.scopeType === 'universe-datastores.objects' && JSON.stringify(grant.targetParts) === '["*"]' && grant.operations.includes('read'));
   }
   if (path.startsWith('/cloud-authentication/v1/apiKey')) return Response.json({ cloudAuthInfo: {id:'${remoteId}', cloudAuthUserConfiguredProperties:settings} });
   if (path.startsWith('/datastores/v1/universes/456/') && updated && new Headers(init.headers).get('x-api-key') === 'fixture-rotated-secret') {

@@ -205,12 +205,14 @@ const auth = program.command('auth').description('Configure and validate API cre
 registerAuthPermissions(auth, { store, json, signal: abort.signal });
 registerAuthKeys(auth, { store, json, signal: abort.signal });
 const cookieAuth = auth.command('cookie').description('Manage the Roblox session cookie used by supported Dashboard operations');
-async function setupManagedAuth(cookie?: string) {
-  const result = await new ManagedCliAuth(store(), { signal: abort.signal }).setup(cookie);
+async function setupManagedAuth(cookie?: string, repairEmptyIpList = false) {
+  const result = await new ManagedCliAuth(store(), { signal: abort.signal }).setup(cookie, repairEmptyIpList);
   emit({ ...result, storage: 'Windows DPAPI' }, json(), `Managed Key setup: ${result.action}`, envWarning());
 }
-auth.command('setup').description('Create or reconnect RBX_CLI using the saved session').action(() => setupManagedAuth());
-cookieAuth.command('set').description('Save a Roblox session and set up the managed RBX_CLI Key (Windows DPAPI)').action(async () => {
+auth.command('setup').description('Create or reconnect RBX_CLI using the saved session')
+  .option('--repair-empty-ip-list', 'Allow any IPv4 address only when the existing RBX_CLI IP list is empty')
+  .action((options: { repairEmptyIpList?: boolean }) => setupManagedAuth(undefined, options.repairEmptyIpList));
+cookieAuth.command('set').description('Save a Roblox session and set up the managed RBX_CLI Key (global CLI permissions, new Keys allow any IPv4, Windows DPAPI)').action(async () => {
   if (!process.stdin.isTTY || !process.stderr.isTTY) throw new AppError('ARGUMENT_ERROR', 'Run rbx auth cookie set in an interactive terminal.');
   const cookie = await password({ message: 'Roblox .ROBLOSECURITY', mask: '*' }, { output: process.stderr, signal: abort.signal });
   await setupManagedAuth(cookie);

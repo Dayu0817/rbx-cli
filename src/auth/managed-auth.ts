@@ -15,19 +15,14 @@ export function requiredAccess(command: string, target: ManagedTarget = {}): Man
     .map(feature => ({ feature: feature.id, ...target }));
 }
 
-export function planManagedGrants(access: ManagedAccess[]): ApiKeyGrant[] {
+export function planManagedGrants(): ApiKeyGrant[] {
   const plan = new Map<string, ApiKeyGrant>();
-  for (const request of access) {
-    if (!request.feature) continue;
-    for (const requirement of permissionFeatures(request.feature)[0]!.requirements) {
-      const scopeType = requirement.scope.slice(0, requirement.scope.lastIndexOf(':'));
-      const targetParts = request.universeId && ['universe', 'universe-datastore'].includes(requirement.target)
-        ? [request.universeId] : ['*'];
-      if (request.universeId && request.datastore && requirement.target === 'universe-datastore') targetParts.push(request.datastore);
-      const index = JSON.stringify([scopeType, targetParts]);
-      const grant = plan.get(index) ?? { scopeType, targetParts, operations: [] };
-      if (!grant.operations.includes(requirement.operation)) grant.operations.push(requirement.operation);
-      plan.set(index, grant);
+  for (const feature of permissionFeatures()) {
+    for (const { scope, operation } of feature.requirements) {
+      const scopeType = scope.slice(0, scope.lastIndexOf(':'));
+      const grant: ApiKeyGrant = plan.get(scopeType) ?? { scopeType, targetParts: ['*'], operations: [] };
+      if (!grant.operations.includes(operation)) grant.operations.push(operation);
+      plan.set(scopeType, grant);
     }
   }
   return [...plan.values()];
@@ -51,7 +46,7 @@ export class ManagedCliAuth {
   }
 
   /** Called explicitly during setup; routine commands never rotate a credential. */
-  async setup(cookie?: string): Promise<{ action: 'created' | 'reused' | 'rotated' | 'environment'; keyId?: string }> {
+  async setup(cookie?: string, repairEmptyIpList = false): Promise<{ action: 'created' | 'reused' | 'rotated' | 'environment'; keyId?: string }> {
     return this.local.locked(async () => {
       const saveCookie = () => cookie === undefined ? undefined : new CredentialStore(this.local.home, robloxCookieCredential).set(cookie);
       if (process.env.ROBLOX_API_KEY !== undefined) {
@@ -69,22 +64,31 @@ export class ManagedCliAuth {
       };
       const current = matches[0];
       if (!current) {
-        const keyId = checked(await api.create({ name: managedCliKeyName,
-          scopes: [{ scopeType: 'universe', operations: ['read'], targetParts: ['*'] }] }, { saveSecret }));
+        const created = await api.create({ name: managedCliKeyName, allowedCidrs: ['0.0.0.0/0'],
+          scopes: planManagedGrants() }, { saveSecret });
+        const keyId = await this.verifyIssued(created, issuedSecret!);
         await this.activate(keyId, issuedSecret!);
         return { action: 'created', keyId };
       }
-      const reusable = await this.findLocalSecret(current);
+      const detail = await api.get(current.id);
+      if (detail.settings.name !== managedCliKeyName) throw new AppError('AUTH_INVALID', 'Managed Key name changed.');
+      const { enabled, expiresAt, allowedCidrs } = detail.settings;
+      const emptyIpList = !allowedCidrs?.length;
+      if (emptyIpList && !repairEmptyIpList) {
+        throw new AppError('AUTH_INVALID', 'RBX_CLI has an empty IP list. Set a trusted IP in Dashboard or run rbx auth setup --repair-empty-ip-list to allow any IPv4 address.');
+      }
+      const expired = !!expiresAt && Date.parse(expiresAt) <= Date.now();
+      if (enabled === false || expired || emptyIpList) {
+        checked(await api.update(current.id, { ...(emptyIpList ? { allowedCidrs: ['0.0.0.0/0'] } : {}),
+          ...(enabled === false ? { enabled: true } : {}), ...(expired ? { expiresAt: null } : {}) }));
+      }
+      checked(await api.ensureGrants(current.id, planManagedGrants(), managedCliKeyName));
+      const reusable = await this.findLocalSecret(detail);
       if (reusable) {
         await this.activate(current.id, reusable);
         return { action: 'reused', keyId: current.id };
       }
-      const { enabled, expiresAt } = current.settings;
-      const expired = !!expiresAt && Date.parse(expiresAt) <= Date.now();
-      if (enabled === false || expired) {
-        checked(await api.update(current.id, { ...(enabled === false ? { enabled: true } : {}), ...(expired ? { expiresAt: null } : {}) }));
-      }
-      const keyId = checked(await api.rotate(current.id, { saveSecret }));
+      const keyId = await this.verifyIssued(await api.rotate(current.id, { saveSecret }), issuedSecret!);
       await this.activate(keyId, issuedSecret!);
       return { action: 'rotated', keyId };
     });
@@ -102,10 +106,20 @@ export class ManagedCliAuth {
     return this.local.locked(async () => {
       const secret = await get(), keyId = await this.local.managedKeyId();
       if (!keyId) return secret;
-      const desired = planManagedGrants(access);
+      const desired = planManagedGrants();
       if (desired.length) checked(await (await this.manager()).ensureGrants(keyId, desired, managedCliKeyName));
       return secret;
     });
+  }
+
+  private async verifyIssued(result: ApiKeyWriteResult, secret: string) {
+    const id = checked(result);
+    const key = result.readback;
+    const identity = await new RobloxApi(new HttpClient(this.httpOptions), secret).identity();
+    if (!key?.ownerId || identity.userId !== key.ownerId || identity.keyName !== managedCliKeyName) {
+      throw new AppError('MANAGED_KEY_UNVERIFIED', 'Could not confirm the issued RBX_CLI Key name and owner.');
+    }
+    return id;
   }
 
   private async activate(keyId: string, secret: string): Promise<void> {
@@ -115,12 +129,16 @@ export class ManagedCliAuth {
   }
 
   private async findLocalSecret(key: ManagedApiKey): Promise<string | undefined> {
-    for (const slot of [managedKeySecretStore(this.local.home, key.id), this.active()]) {
+    const stored = managedKeySecretStore(this.local.home, key.id);
+    for (const slot of [stored, this.active()]) {
       try {
         const secret = await slot.get();
         const identity = await new RobloxApi(new HttpClient(this.httpOptions), secret).inspectKey();
         if (identity.enabled && !identity.expired && identity.keyName === managedCliKeyName && identity.userId === key.ownerId) return secret;
       } catch (error) {
+        if ((slot === stored || await this.local.managedKeyId() === key.id) && error instanceof AppError && [400, 401, 403].includes(error.httpStatus ?? 0)) {
+          throw new AppError('AUTH_INVALID', 'RBX_CLI authentication rejected. Check IP restrictions and the saved Key. No automatic rotation.', error.httpStatus);
+        }
         if (!(error instanceof AppError) || (!['AUTH_REQUIRED', 'AUTH_INVALID'].includes(error.code)
           && ![400, 401, 403, 404].includes(error.httpStatus ?? 0))) throw error;
       }
