@@ -12,7 +12,12 @@ local function child(parent,name,class,create)
     local result
     for _,v in parent:GetChildren() do
         if v.Name == name then
-            assert(not result and v.ClassName == class, "Duplicate or wrong class: "..name)
+            if result or v.ClassName ~= class then
+                local reason = result and "存在多个同名对象" or ("实际类型为 "..v.ClassName)
+                error("改动记录操作失败。"..v:GetFullName().." "..reason.."，此处需要唯一的 "..class.."。"
+                    .."请 Agent 停止本次操作，向用户报告冲突路径和原因，请用户在 Studio 中处理后再重试。"
+                    .."不要自行改名、删除或迁移对象，也不要绕过 CLI 手写改动记录。", 0)
+            end
             result = v
         end
     end
