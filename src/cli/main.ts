@@ -16,6 +16,7 @@ import { registerSubscriptions } from './commands/subscriptions.js';
 import { registerExperiments } from './commands/experiments.js';
 import { registerChangelog } from './commands/changelog.js';
 import { registerInstructions } from './commands/instructions.js';
+import { registerFeedback } from './commands/feedback.js';
 import { registerLocalization } from './commands/localization.js';
 import { registerLocalizationTable } from './commands/localization-table.js';
 import { countdownLog } from './countdown-log.js';
@@ -553,6 +554,7 @@ registerDeveloperProducts(program, cloudContext);
 registerSubscriptions(program, cloudContext);
 registerExperiments(program, cloudContext);
 registerInstructions(program);
+registerFeedback(program);
 registerChangelog(program, abort.signal);
 registerLocalizationTable(program, abort.signal);
 

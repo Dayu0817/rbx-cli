@@ -1093,3 +1093,11 @@ SDK 提供 searchAssets、getAssets、insertAssets、previewAssetRequest。测�
 仅为一个群组体验配置试玩时，在 Creator Dashboard 选择群组，检查该角色的群组级权限，保持全局 Playtest experiences、编辑、发布和角色管理关闭。进入目标体验的协作者权限，给该角色仅启用 Playtest，按需在该体验的受众设置中限制为 Playtesters。再由已有的 group role grant 分配给群组成员。核查成员其他角色及直接授权，额外权限不会自动消失。角色名本身不授权，体验级访问不等于单独 Place 白名单。
 
 参考 [群组接口](https://create.roblox.com/docs/cloud/reference/features/groups)、[请求模型](https://groups.roblox.com/docs/json/v1)、[群组权限](https://create.roblox.com/docs/projects/groups)、[单体验协作权限](https://create.roblox.com/docs/projects/configure-games)。
+
+## Discord 反馈（本机配置）
+
+`rbx feedback "描述"` 向 Discord 发送一条带版本号的反馈。请勿包含凭证、聊天原文或源码。list、done、reopen 为保留命令。发送失败后先核实是否收到，再决定是否重发。
+
+- `rbx feedback list` 仅显示待处理项，`--all` 包含已完成项。
+- `rbx feedback done <消息ID>` 添加 Bot 的 ✅，`rbx feedback reopen <消息ID>` 仅撤回 Bot 自己的 ✅。手动表情保留且不影响状态。消息 ID 使用十进制字符串。
+- 使用 Windows 当前用户的 DPAPI 文件 `%LOCALAPPDATA%/roblox-cloud-cli/feedback/discord.dpapi`，管理命令还需要同目录的 `bot.dpapi`。不要分发凭证。JSON 输出使用全局 `--json`。

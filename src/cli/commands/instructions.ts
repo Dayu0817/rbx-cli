@@ -6,6 +6,7 @@ import { emit } from '../output.js';
 const agentInstruction = `# Roblox 开发指引
 
 - 优先使用 \`rbx\` CLI，通过 \`--help\` 按需了解命令及用法。
+- 发现 rbx 问题或改进机会时，主动调用 \`rbx feedback "<描述>"\`。
 - 使用 \`robloxstudio-mcp\` 操作 Studio，以 Place ID 确认目标实例，未打开时使用 \`rbx studio open --place <id>\`。
 
 项目上下文：
