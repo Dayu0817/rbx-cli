@@ -7,6 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { parseGuardLog, assessWindow, type GuardWindow, type GuardStudio } from '../src/studio/guard-model.js';
 import { inspectStudioWindows, repairStudioWindows, type GuardIO, type Attempts } from '../src/studio/guard.js';
 import { enabledSettings } from '../src/studio/guard-windows.js';
+import { guardToastText } from '../src/studio/guard-toast.js';
 
 test('Windows native guard preserves concurrent edits and backs up only the target account',
   { skip: process.platform !== 'win32' }, async () => {
@@ -305,4 +306,39 @@ test('different probe users do not prevent takeover or cause a settings write', 
   m.io.probe = async () => ({edit:true,user:'44',place:'1'});
   assert.equal((await m.repair())[0]?.state,'healthy');
   assert.deepEqual(m.events,['prepare','close 1','launch Internal 1']);
+});
+
+test('force-close toast names only confirmed stock exits and cannot block recovery', async () => {
+  const m = mock([w(),w(2,true),w(3)]);
+  m.off.add(2);
+  const close = m.io.close;
+  m.io.close = (batch,force) => close(batch.slice(0,2),force);
+  const notifications: string[] = [];
+  m.io.notifyClosed = async message => {
+    notifications.push(message.title + message.body);
+    throw new Error('notifications disabled');
+  };
+  assert.deepEqual((await m.repair()).map(r=>r.state),['healthy','healthy','pending']);
+  assert.equal(notifications.length,1);
+  assert.match(notifications[0]!,/Place 1.*官方版.*Internal/);
+  assert.doesNotMatch(notifications[0]!,/Place [23]|个项目/);
+});
+
+test('no toast for soft closes or when an official process is still running', async () => {
+  const m = mock([w(),w(2,true)]);
+  m.off.add(2);
+  const close = m.io.close;
+  m.io.close = (batch,force) => close(batch.slice(1),force);
+  let count = 0;
+  m.io.notifyClosed = async () => { count++; };
+  await m.repair();
+  assert.equal(count,0);
+});
+
+test('one notification per batch, with basename only and no account details', () => {
+  const file = {...w(),file:'C:/private/目录/测试 & Demo.rbxl',account:'987654321'};
+  const message = guardToastText([file,w(2),w(3,true)])!;
+  assert.equal(message.title,'2 个 Studio 项目');
+  assert.equal(guardToastText([file])?.title,'测试 & Demo.rbxl');
+  assert.doesNotMatch(message.body,/private|目录|987654321/);
 });

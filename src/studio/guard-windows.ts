@@ -11,6 +11,7 @@ import { ensureInternalStudio } from './internal.js';
 import { openStudioGuardConnection } from './mcp.js';
 import { parseGuardLog, type GuardProcess, type GuardWindow } from './guard-model.js';
 import { inspectStudioWindows, type GuardIO, type Attempts } from './guard.js';
+import { showGuardToast } from './guard-toast.js';
 
 function native<T>(action: string, input?: unknown): Promise<T> {
   const exe = fileURLToPath(new URL('./StudioGuard.exe', import.meta.url));
@@ -142,6 +143,7 @@ export async function withGuard<T>(signal: AbortSignal, save: (a: Attempts) => P
       },
       close: (batch, official) => native<number[]>('close', batch.map(({pid,started,title,log,size}) =>
         ({pid,started,title,log,size,forceOfficial:official.has(pid)}))),
+      notifyClosed: showGuardToast,
       async enable(user) {
         const change = await settings(user);
         if (change.before !== change.after && !await native<boolean>('enable', change)) throw new Error('Settings conflict');

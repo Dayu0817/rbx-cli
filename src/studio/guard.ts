@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { guardToastText } from './guard-toast.js';
 import { assessWindow, guardKey, sameWindow, matchesStudio, type GuardStudio, type GuardCheck, type GuardState, type GuardWindow } from './guard-model.js';
 
 export interface GuardReport {
@@ -21,6 +22,7 @@ export interface GuardIO {
   prepare(): Promise<string>;
   preflight(w: GuardWindow): Promise<string[]>;
   close(batch: GuardWindow[], forceOfficial: Set<number>): Promise<number[]>;
+  notifyClosed?(message: { title: string; body: string }): Promise<void>;
   enable(user: string): Promise<void>;
   launch(executable: string, args: string[]): Promise<number>;
   save(attempts: Attempts): Promise<void>;
@@ -138,6 +140,8 @@ export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: 
   const closed = batch.filter(w => exited.includes(w.pid));
   for (const w of batch) if (!exited.includes(w.pid)) results.set(originals.get(w)!, report(w, 'pending'));
   if (!closed.length) return [...results.values()];
+  const toast = guardToastText(closed);
+  if (toast && io.notifyClosed) void io.notifyClosed(toast).catch(() => {});
 
   const enabled = new Map<string, boolean>();
   const settingsIssues = new Map<GuardWindow, string>();

@@ -218,6 +218,7 @@
 - 正式 Windows 安装包在当前用户登录时启动 `StudioGuard.exe`，版本切换后交接监听。源码构建用 `npm run build` 和 `scripts/windows/build-studio-guard.ps1`，打包见 `scripts/windows/package-rbx.ps1`。安装维护逻辑在 `scripts/windows/install-rbx.mjs`，隔离安装不注册桌面监听。
 - `scripts/windows/StudioGuard.cs` 订阅窗口和设置变化，用 Restart Manager 核对日志所属 PID 与进程启动时间。空闲不轮询，不持有 MCP。按事件调用 `src/studio/guard-worker.ts`，识别与处理见 `guard-model.ts`、`guard.ts`、`guard-windows.ts`。命令 `rbx studio list --health` 和 SDK `inspectStudioHealth` 只读诊断，不扩大原有 close 和截图的选择范围。
 - 目标为 Internal 且官方 MCP 能回读项目和 Edit 状态。确认可重开的官方版 Edit 会话一律直接强关，包括全量扫描和已打开窗口，可能丢失未保存修改。异常 Internal 仅软关闭，确认退出后仅按已识别账号恢复 `mcp-server.enabled`。后台不调用 `enableElevatedCapabilities`，不改 FFlag 和 MCP 权限。本机项目接管与账号无关，缺失或冲突时只跳过账号设置写入。项目归属不明、同名歧义、Play、未保存无路径的项目跳过。失败后仅抑制原会话与 Guard 启动的替代会话，手动重开同一项目立即重新检查，安装目录的 `studio-guard/` 存放去重记录和最近诊断。
+- 强关通知：`src/studio/guard-toast.ts` 调用 `scripts/windows/GuardToast.cs` 显示无焦点的桌面悬浮卡片，确认官方版退出后每批一条，不等待通知结果。仅展示文件名或 Place ID，不展示路径和账号，批量只显示项目数。
 - 离线测试 `tests/studio-guard.test.ts` 和 `tests/fixtures/StudioGuardFixture.cs`。真实重启、配置写入和安装测试另行显式发起。
 
 ## Studio 游戏视口截图
