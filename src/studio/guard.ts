@@ -43,7 +43,7 @@ function freshOfficial(w: GuardWindow, now: number, listener?: string) {
 async function inspect(io: GuardIO, windows: GuardWindow[], selected: GuardWindow[], waitMs: number, startup = new Set<number>()) {
   const states = new Map<GuardWindow, GuardState>();
   const misses = new Map<GuardWindow, number>();
-  const deadline = io.now() + waitMs;
+  const started = io.now(), deadline = started + waitMs;
   let pending = selected.slice(), interval = 350;
   while (pending.length) {
     let studios: GuardStudio[] | undefined;
@@ -52,13 +52,22 @@ async function inspect(io: GuardIO, windows: GuardWindow[], selected: GuardWindo
       const state = w.phase !== 'edit' ? w.phase : !studios ? 'unverified'
         : await assessWindow(w, windows, studios, id => io.probe(id)).catch(() => 'unverified' as const);
       // A missing MCP entry cannot change the executable identity of a newly opened stock editor.
-      states.set(w, state === 'missing' && startup.has(w.pid) ? 'official' : state);
+      // Without an account, let MCP register before falling back to the login history.
+      if (state === 'missing' && startup.has(w.pid) && waitMs && w.guid && !w.account && studios) {
+        for (const other of windows) {
+          if (other === w || other.guid !== w.guid || other.phase !== 'edit' || other.account) continue;
+          await assessWindow(other, windows, studios, id => io.probe(id)).catch(() => undefined);
+        }
+      }
+      const fast = startup.has(w.pid) && (!waitMs || w.account ||
+        (w.guid && windows.some(o => o.guid === w.guid && o.account)) || io.now() - started >= 6000);
+      states.set(w, state === 'missing' && fast ? 'official' : state);
       misses.set(w, state === 'missing' ? (misses.get(w) ?? 0) + 1 : 0);
     }
     pending = pending.filter(w => ['waiting','missing','unverified'].includes(states.get(w)!));
     if (!pending.length || io.now() >= deadline) break;
     await io.sleep(Math.min(interval, deadline - io.now()));
-    interval = Math.min(3000, interval * 2);
+    interval = Math.min(pending.some(w => startup.has(w.pid)) ? 600 : 3000, interval * 2);
   }
   for (const [w,count] of misses) {
     if (waitMs && count && count < 3 && !startup.has(w.pid)) states.set(w, 'waiting');

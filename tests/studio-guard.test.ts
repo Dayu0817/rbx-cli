@@ -243,3 +243,35 @@ test('only a new stock editor event can bypass the missing MCP wait and force cl
     if (scenario==='fresh') assert.equal(m.io.now(),now);
   }
 });
+
+test('a new stock editor waits for MCP registration when logs lack account evidence', async () => {
+  const now = Date.parse('2026-01-01T00:00:02Z');
+  const ticks = (ms: number) => String((BigInt(ms) + 11644473600000n) * 10000n);
+  const m = mock([{...w(),started:ticks(now-5000),account:undefined}]);
+  await m.io.sleep(now);
+  const list = m.io.list;
+  m.io.list = async () => m.io.now() < now + 1800 ? [] : list();
+  m.io.close = async (_, startup) => {
+    assert.ok(startup.has(1));
+    return [];
+  };
+  const result = await repairStudioWindows(m.io,[1],{},undefined,ticks(now-60000));
+  assert.equal(result[0]?.state,'pending');
+  assert.ok(m.io.now()-now < 3000);
+});
+
+test('startup may probe another Edit window only for the same login', async () => {
+  const now = Date.parse('2026-01-01T00:00:02Z');
+  const ticks = (ms: number) => String((BigInt(ms) + 11644473600000n) * 10000n);
+  const m = mock([{...w(),started:ticks(now-5000),account:undefined,guid:'same'},
+    {...w(2,true),account:undefined,guid:'other'}, {...w(3,true),account:undefined,guid:'same'}]);
+  await m.io.sleep(now);
+  m.off.add(1);
+  const probes: string[] = [];
+  const probe = m.io.probe;
+  m.io.probe = id => { probes.push(id); return probe(id); };
+  m.io.close = async () => [];
+  const result = await repairStudioWindows(m.io,[1],{},undefined,ticks(now-60000));
+  assert.equal(result[0]?.state,'pending');
+  assert.deepEqual(probes,['3']);
+});
