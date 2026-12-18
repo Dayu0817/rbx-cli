@@ -47,7 +47,7 @@ test('isolated Windows daemon starts, recovers and changes build', async () => {
     let target;
     try {
       process.env.LOCALAPPDATA = root;
-      target = endpoint(join(root,'roblox-cloud-cli'));
+      target = endpoint(join(root,'ROBLOX-cloud-cli'));
     } finally { process.env.LOCALAPPDATA = local; }
     // An unsupported operation exercises the authenticated pipe without contacting Roblox.
     await assert.rejects(exchange(target,'{"op":"offline-test"}',new AbortController().signal),

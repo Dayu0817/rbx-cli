@@ -1,11 +1,17 @@
 import { createHmac, createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Socket } from 'node:net';
 import { AppError } from '../core/errors.js';
 
 export const workerFile = fileURLToPath(new URL('./worker.js', import.meta.url));
+function pipePath(path: string) {
+  if (process.platform !== 'win32') return path;
+  // Task Scheduler and the terminal can spell the same directory as long and 8.3 paths.
+  try { return realpathSync.native(path).toLowerCase(); }
+  catch { return resolve(path).toLowerCase(); }
+}
 export function endpoint(home: string) {
   const dir = join(process.env.LOCALAPPDATA ?? home, 'roblox-cloud-cli', 'runtime');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -18,8 +24,8 @@ export function endpoint(home: string) {
   const key = readFileSync(path);
   if (key.length !== 32) throw new AppError('STORAGE_ERROR', 'Invalid local toolbox key.');
   const version = createHash('sha256')
-    .update(home)
-    .update(workerFile)
+    .update(pipePath(home))
+    .update(pipePath(workerFile))
     .update(String(statSync(workerFile).mtimeMs))
     .update(key)
     .digest('hex');
