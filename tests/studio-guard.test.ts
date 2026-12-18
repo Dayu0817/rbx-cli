@@ -182,7 +182,7 @@ test('only the same login GUID can supply a missing user ID and conflicting evid
   assert.equal((await conflict.repair([1]))[0]?.state,'blocked');
   assert.deepEqual(conflict.events,[]);
 });
-test('a replacement that remains disconnected is suppressed even after the batch cooldown', async () => {
+test('a disconnected replacement stays suppressed after five minutes', async () => {
   const m = mock([w()]);
   m.off.add(101);
   assert.equal((await m.repair())[0]?.state,'reopened');
@@ -197,4 +197,27 @@ test('a partial batch restores only the process confirmed to have exited', async
   const result = await m.repair();
   assert.deepEqual(result.map(r => r.state),['healthy','pending']);
   assert.deepEqual(m.events,['prepare','close 1','enable 22','launch Internal 1']);
+});
+
+test('a manual reopen of the same project bypasses a recent failed close, including PID reuse', async () => {
+  for (const pid of [1, 2]) {
+    const m = mock([w()]);
+    m.io.close = async () => [];
+    assert.equal((await m.repair())[0]?.state,'pending');
+    m.io.windows = async () => [{...w(),pid,started:'200'}];
+    assert.equal((await m.repair())[0]?.state,'pending');
+    assert.equal((await m.repair())[0]?.state,'suppressed');
+    assert.deepEqual(m.events,['prepare','prepare']);
+  }
+});
+
+test('a late Internal launch is protected by its PID without blocking a manual reopen', async () => {
+  const m = mock([w()]);
+  m.io.launch = async () => 101;
+  assert.equal((await m.repair())[0]?.state,'reopened');
+  m.io.windows = async () => [{...w(1,true),pid:101}];
+  assert.equal((await m.repair())[0]?.state,'suppressed');
+  m.io.windows = async () => [{...w(1,true),pid:102}];
+  m.io.close = async () => [];
+  assert.equal((await m.repair())[0]?.state,'pending');
 });

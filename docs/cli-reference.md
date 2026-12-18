@@ -798,7 +798,7 @@ Windows 正式安装版通过当前用户的启动目录注册 `RBX CLI Studio G
 1. 按 PID、进程启动时间和日志占用关系定位当前项目。云端使用 Place ID，本地使用已存在的 `.rbxl` 或 `.rbxlx` 完整路径。官方 MCP 可能只提供文件名，同名无法唯一匹配时跳过。
 2. 每批共用一次短时 MCP 连接，以只读 Luau 检查项目和 Edit 模式。未找到目标时给注册留出约 30 秒并再次核对。组件不可用、返回不完整、权限拒绝、登录账号不明、Play、Team Test、未保存无路径和多个项目身份冲突均不会触发强制操作。云端重开前通过公开接口解析 Universe，无需 API Key。
 3. 关闭前复核目标，逐个请求软关闭，共用 30 秒退出等待时间。取消或仍在等待保存时不重复关窗。只有确认退出的项目才进入恢复。账号依据来自该窗口的 Studio 回读或同一登录 GUID 对应的明确账号记录，不按配置文件修改时间猜测。
-4. 按需修改 `%LOCALAPPDATA%\Roblox\AssistantSettings\<UserId>.json` 中的 `mcp-server.enabled`。替换前比对原文并保留同名 `.guard-backup`，冲突时放弃覆盖。只复用 Internal 准备和启动逻辑，保持 FFlag、MCP 权限和 `UseElevatedCapabilities` 原值。并行重开后在约 90 秒内复核新进程、项目、账号和 Edit 状态。失败后抑制同一会话重试，项目另有 5 分钟防重复间隔。
+4. 按需修改 `%LOCALAPPDATA%\Roblox\AssistantSettings\<UserId>.json` 中的 `mcp-server.enabled`。替换前比对原文并保留同名 `.guard-backup`，冲突时放弃覆盖。只复用 Internal 准备和启动逻辑，保持 FFlag、MCP 权限和 `UseElevatedCapabilities` 原值。并行重开后在约 90 秒内复核新进程、项目、账号和 Edit 状态。失败后仅抑制原会话和自动重开的替代会话。替代会话身份尚未确认时，最多 5 分钟按启动返回的 Internal PID 防重复。手动重开同一项目无需等待。
 
 `rbx --json studio list --health` 返回 `data.sessions`，每项有 `pid`、`internal`、`state` 和可识别的 `placeId` 或 `file`。这是只读快照，退出码 0 表示查询完成。SDK 为 `inspectStudioHealth()`。源码运行请先执行 `npm run build` 和 `.\scripts\windows\build-studio-guard.ps1`，再用 `node dist/cli/main.js studio list --health`。
 

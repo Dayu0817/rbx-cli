@@ -10,7 +10,7 @@ export interface GuardReport {
   previousPid?: number;
   reason?: string;
 }
-export type Attempts = Record<string, { process: string; at: number; replacement?: string }>;
+export type Attempts = Record<string, { process: string; at: number; replacement?: string; launchedPid?: number }>;
 export interface GuardIO {
   windows(): Promise<GuardWindow[]>;
   list(): Promise<GuardStudio[]>;
@@ -87,7 +87,8 @@ export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: 
       continue;
     }
     if (state !== 'official' && state !== 'missing') continue;
-    if (attempt && (attempt.process === identity(w) || attempt.replacement === identity(w) || io.now() - attempt.at < 300_000)) {
+    if (attempt && (attempt.process === identity(w) || attempt.replacement === identity(w) ||
+        (!attempt.replacement && attempt.launchedPid === w.pid && w.internal && io.now() - attempt.at < 300_000))) {
       results.set(w, report(w, 'suppressed'));
       continue;
     }
@@ -152,11 +153,14 @@ export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: 
     try {
       const pid = await io.launch(exe, candidates.get(old)!);
       launched.set(old, pid);
+      attempts[hash(old)]!.launchedPid = pid;
       results.set(old, { ...report(w, 'reopened', enabled.get(w.account!) ? 'verification_pending' : 'settings_conflict'),
         pid, previousPid: w.pid, internal: true });
     } catch { results.set(old, report(w, 'failed', 'launch')); }
   }));
 
+  // Persist the launch before waiting for the replacement to expose its project and session identity.
+  if (launched.size) await io.save(attempts);
   const deadline = io.now() + 90_000;
   while (launched.size && io.now() < deadline) {
     await io.sleep(1500);
