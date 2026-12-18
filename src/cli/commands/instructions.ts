@@ -9,6 +9,7 @@ const agentInstruction = `# Roblox 开发指引
 
 项目上下文：
 - 每次任务先读取并遵循 game.ServerStorage["项目文档"]["项目指南"]（ModuleScript）的 Source。缺少时自动创建所需文件夹和指南，按项目实际情况初始化。其他文档按需读取。
+- 完成项目改动后，使用 \`rbx changelog add\` 登记改动。
 - 不将项目上下文写入本地 AGENTS.md。
 - 第三方模块：
   - 模块放在 game.ReplicatedStorage.Vendor，同名文档（ModuleScript）放在 game.ServerStorage["项目文档"]["第三方模块"]，缺少的文件夹自动创建。

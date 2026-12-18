@@ -14,6 +14,7 @@ import { registerUpdate } from './commands/update.js';
 import { registerDeveloperProducts } from './commands/devproducts.js';
 import { registerSubscriptions } from './commands/subscriptions.js';
 import { registerExperiments } from './commands/experiments.js';
+import { registerChangelog } from './commands/changelog.js';
 import { registerInstructions } from './commands/instructions.js';
 import { registerLocalization } from './commands/localization.js';
 import { registerLocalizationTable } from './commands/localization-table.js';
@@ -552,6 +553,7 @@ registerDeveloperProducts(program, cloudContext);
 registerSubscriptions(program, cloudContext);
 registerExperiments(program, cloudContext);
 registerInstructions(program);
+registerChangelog(program, abort.signal);
 registerLocalizationTable(program, abort.signal);
 
 const servers = program.command('servers').description('Manage live game servers');
