@@ -26,23 +26,44 @@ static class GuardToast {
             TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0,1,0,1)
         };
     }
+    static Geometry GuardMark() {
+        // WPF accepts the SVG path data directly. F0 keeps the center transparent.
+        using (var stream = typeof(GuardToast).Assembly.GetManifestResourceStream("guard-mark.svg")) {
+            var svg = new System.Xml.XmlDocument { XmlResolver = null };
+            svg.Load(stream);
+            var path = (System.Xml.XmlElement)svg.GetElementsByTagName("path")[0];
+            return Geometry.Parse("F0 " + path.GetAttribute("d"));
+        }
+    }
     static Border Card(Message message) {
         bool dark = Object.Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1), 0);
-        var icon = new Border {
-            Width = 40, Height = 40, CornerRadius = new CornerRadius(12), Margin = new Thickness(0,0,13,0),
-            Background = new LinearGradientBrush(Color.FromRgb(90,186,255), Color.FromRgb(0,96,240), 75),
-            Child = new System.Windows.Shapes.Path {
-                Data = Geometry.Parse("M 2,6 H 21 M 16,1 L 21,6 16,11 M 21,16 H 2 M 7,11 L 2,16 7,21"),
-                Stroke = Brushes.White, StrokeThickness = 2.2, StrokeLineJoin = PenLineJoin.Round,
-                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+        var turn = new RotateTransform();
+        var icon = new System.Windows.Shapes.Path {
+            Data = GuardMark(), Fill = Brushes.White, Stretch = Stretch.Uniform,
+            Width = 32, Height = 32,
+            RenderTransformOrigin = new Point(0.5,0.5), RenderTransform = turn
+        };
+        var iconFrame = new Border {
+            Child = icon, Margin = new Thickness(4,0,17,0), VerticalAlignment = VerticalAlignment.Center,
+            Effect = new DropShadowEffect {
+                Color = dark ? Colors.Black : Color.FromRgb(45,51,67), Direction = 270,
+                BlurRadius = dark ? 6 : 4, ShadowDepth = dark ? 2.5 : 1.5, Opacity = dark ? 0.52 : 0.55
             }
+        };
+        icon.Loaded += delegate {
+            if (!SystemParameters.ClientAreaAnimation) return;
+            var spin = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromMilliseconds(650) };
+            spin.KeyFrames.Add(new SplineDoubleKeyFrame(96, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(630)),
+                new KeySpline(0.38,0,0.18,1)));
+            spin.KeyFrames.Add(new SplineDoubleKeyFrame(90, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(890)),
+                new KeySpline(0.22,0,0.24,1)));
+            turn.BeginAnimation(RotateTransform.AngleProperty,spin);
         };
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(Line(message.title,true,dark));
         text.Children.Add(Line(message.body,false,dark));
         var layout = new DockPanel();
-        layout.Children.Add(icon);
+        layout.Children.Add(iconFrame);
         layout.Children.Add(text);
         return new Border {
             Background = Ink(dark ? "#F42B2B2F" : "#F7FAFAFC"), BorderThickness = new Thickness(1),
