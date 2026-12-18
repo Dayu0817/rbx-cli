@@ -207,9 +207,15 @@
 - `studio close [games...] [--place] [--pid] [--all] [--force] [--timeout]`：默认软关闭（CloseMainWindow，Studio 自行弹保存提示，超时未关返回 `pending`），`--force` 结束编辑器及 `-editpid` 指向它的 Team Test 进程；`--all` 不可与 `--force` 同用。
 - 离线验证：`tests/studio.test.ts`、`tests/studio-internal.test.ts`。维护手册：[Internal 补丁维护](docs/studio-internal.md)。
 
+## Windows 用户级常驻进程
+
+- 正式安装版由 `scripts/windows/install-rbx.mjs` 注册当前用户的 RBX CLI Daemon 计划任务。安装即启动，登录自启，每分钟由 Windows 补拉，运行中跳过。复用 `StudioGuard.exe daemon` 承载窗口监听并监管默认目录的素材工具箱，异常重启，旧版本退出后交接。仅在宿主启动成功后清理匹配的旧启动快捷方式。
+- 不增加 service 命令。普通命令用 `src/cli/daemon-health.ts` 检查存活，完整任务核验成功后复用 60 秒。独立更新任务继续每小时检查。只读 `rbx update --status` 的 daemon 字段包含版本、宿主与工具箱 PID、健康情况和最近错误。卸载用 `node install-rbx.mjs uninstall`，保留凭证和备份。
+- 隔离验证 `scripts/windows/daemon-smoke.mjs`，设置 RBX_TEST_WAIT_FOR_TASK=1 实测 Windows 自动拉起。隔离宿主不挂接 Studio，使用独立的临时数据目录。现有倒计时仍由用户显式启动和续跑。
+
 ## Windows Studio 后台检测
 
-- 正式 Windows 安装包在当前用户登录时启动 `StudioGuard.exe`，版本切换后交接监听。源码构建用 `npm run build` 和 `scripts/windows/build-studio-guard.ps1`，打包见 `scripts/windows/package-rbx.ps1`。安装维护逻辑在 `scripts/windows/install-rbx.mjs`，隔离安装不注册监听。
+- 正式 Windows 安装包在当前用户登录时启动 `StudioGuard.exe`，版本切换后交接监听。源码构建用 `npm run build` 和 `scripts/windows/build-studio-guard.ps1`，打包见 `scripts/windows/package-rbx.ps1`。安装维护逻辑在 `scripts/windows/install-rbx.mjs`，隔离安装不注册桌面监听。
 - `scripts/windows/StudioGuard.cs` 订阅窗口和设置变化，用 Restart Manager 核对日志所属 PID 与进程启动时间。空闲不轮询，不持有 MCP。按事件调用 `src/studio/guard-worker.ts`，识别与处理见 `guard-model.ts`、`guard.ts`、`guard-windows.ts`。命令 `rbx studio list --health` 和 SDK `inspectStudioHealth` 只读诊断，不扩大原有 close 和截图的选择范围。
 - 目标为 Internal 且官方 MCP 能回读项目和 Edit 状态。仅在监听启动后收到单独窗口事件、官方进程启动 20 秒内且首次进入 Edit 8 秒内直接强关，可能丢失未保存修改。其他明确异常的编辑器只软关闭，确认退出后仅按已识别账号恢复 `mcp-server.enabled`。后台不调用 `enableElevatedCapabilities`，不改 FFlag 和 MCP 权限。身份不明、同名歧义、Play、未保存无路径的项目跳过。失败后仅抑制原会话与 Guard 启动的替代会话，手动重开同一项目立即重新检查，安装目录的 `studio-guard/` 存放去重记录和最近诊断。
 - 离线测试 `tests/studio-guard.test.ts` 和 `tests/fixtures/StudioGuardFixture.cs`。真实重启、配置写入和安装测试另行显式发起。
@@ -265,7 +271,7 @@
 
 ## 工具箱与 Windows 素材预览
 
-- Windows 编译版的 `asset search/get/insert` 按需复用本机后台服务（`src/assets/client.ts`、`worker.ts`、`runtime.ts`、`pipe.ts`）。空闲 120 秒退出。每次插入重查 Edit 目标，发送后不自动重试。设置 `RBX_TOOLBOX_DIRECT=1` 可跳过服务。测试见 `tests/asset-runtime.test.ts`。
+- Windows 编译版的 `asset search/get/insert` 按需复用本机后台服务（`src/assets/client.ts`、`worker.ts`、`runtime.ts`、`pipe.ts`）。正式版默认目录常驻，空闲 120 秒释放 MCP，按需启动的独立进程空闲 120 秒退出。每次插入重查 Edit 目标，发送后不自动重试。设置 `RBX_TOOLBOX_DIRECT=1` 可跳过服务。测试见 `tests/asset-runtime.test.ts`。
 - 使用 `rbx asset --help`。公共查询 `search/get` 位于 `src/assets/search.ts`，无需凭证。Studio `insert` 位于 `src/assets/insert.ts`，只操作指定 Place 的 Edit 会话，默认 ServerStorage，回读实例，不保存或发布。
 - `src/assets/batch.ts` 提供 `uploadAssets/grantAssets`。图片、音频上传支持文件和单层目录。授权按目标 Universe 分批，每批至多 50 项。上传与永久授权分开。仅显式真实测试可用 `createSandboxUniverse` 创建个人 Baseplate。
 - `rbx asset preview <ids...> --group <name>` 打开音频和图片预览器，`rbx --json asset preview status` 查询进度。下载权限沿用 `asset-download`。移除独立 audio 命令和收藏。

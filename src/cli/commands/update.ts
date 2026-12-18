@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { Command } from 'commander';
 import { AppError } from '../../core/errors.js';
 import { clean, emit } from '../output.js';
+import { needsMaintenance } from '../daemon-health.js';
 
 interface UpdateResult {
   status: 'up_to_date' | 'update_available' | 'updated';
@@ -19,6 +20,14 @@ interface UpdateHealth {
   taskName: string;
   healthy: boolean;
   workerPresent: boolean;
+  daemon?: {
+    healthy: boolean;
+    build: number;
+    pid: number | null;
+    toolboxPid: number | null;
+    error: string | null;
+    lastError: string | null;
+  };
   nextRun?: string;
   lastResult?: number;
   lastCheck: { at: string; status: string } | null;
@@ -60,7 +69,7 @@ export function registerUpdate(program: Command, json: () => boolean, signal: Ab
       const migrating = args.length === 1 && args[0] === '--version' &&
         Number(active) < Number(basename(release)) && existsSync(join(root, 'update-rbx.mjs')) &&
         !existsSync(join(root, 'scheduled-rbx.mjs'));
-      if (active === basename(release) || migrating) {
+      if ((active === basename(release) && needsMaintenance(release)) || migrating) {
         const child = spawn(process.execPath, [fileURLToPath(moduleUrl), 'repair'], {
           detached: true, windowsHide: true, stdio: 'ignore',
         });
@@ -91,8 +100,12 @@ export function registerUpdate(program: Command, json: () => boolean, signal: Ab
         const updater: WindowsUpdater = await import(moduleUrl.href);
         if (status) {
           const health = await updater.updateStatus(root);
+          const daemon = health.daemon;
           emit(health, json(), [
             `Build ${health.currentBuild} | ${health.taskName}: ${health.healthy ? 'ready' : 'needs repair'}`,
+            daemon && `Daemon: ${daemon.healthy ? 'ready' : 'needs attention'} | build ${daemon.build} | PID ${daemon.pid ?? '-'} | toolbox PID ${daemon.toolboxPid ?? '-'}`,
+            daemon?.error && clean(daemon.error),
+            daemon?.lastError && `Last daemon error: ${clean(daemon.lastError)}`,
             `Next scheduled check: ${health.nextRun ?? 'unknown'}`,
             health.lastResult !== undefined && `Windows task result: ${health.lastResult}`,
             `Last check: ${health.lastCheck ? health.lastCheck.at + ' ' + health.lastCheck.status : 'unknown'}`,

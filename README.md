@@ -27,7 +27,7 @@
 Windows 用户可以从 [GitHub Releases](https://github.com/Hollower233/rbx-cli/releases/latest)
 下载 `install-rbx.mjs`，在下载目录运行一次 `node install-rbx.mjs`。安装后打开新终端运行
 `rbx --version`，版本号会带 `+build.<编号>`。Windows 计划任务在登录时和每小时检查更新，
-普通命令会在后台修复缺失的任务。可用 `rbx update --status` 查看状态。之前使用 `npm link` 的用户可在 [安装说明](docs/cli-reference.md#安装与启动) 查看迁移命令。
+Windows 正式安装版自动启动当前用户的后台进程，登录时恢复 Studio 监听和素材工具箱。普通命令可自动修复缺失的后台进程。用 `rbx update --status` 查看运行状态、版本、PID 和异常。之前使用 `npm link` 的用户可在 [安装说明](docs/cli-reference.md#安装与启动) 查看迁移命令。
 
 从源码开发，或使用 macOS/Linux 时，在仓库目录运行：
 

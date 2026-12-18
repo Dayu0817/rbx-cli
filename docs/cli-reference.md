@@ -20,6 +20,10 @@ node install-rbx.mjs
 打开新终端后运行 `rbx --version`，版本应带 `+build.<编号>`。如果旧终端宿主仍使用原来的 PATH，
 重开终端应用或重新登录 Windows 即可。Cookie、Key 和游戏目录继续使用原来的应用数据目录。
 
+安装完成后后台进程立即启动，无需额外命令或管理员权限。当前用户的 `RBX CLI Daemon <安装路径摘要>` 计划任务在登录时启动，Windows 每分钟尝试恢复已退出的进程，运行中的实例不会重复启动。宿主为 `StudioGuard.exe daemon`，负责 Studio 窗口监听和默认素材工具箱的进程管理。工具箱异常退出后自动重试，间隔逐步增加到 30 秒。普通命令检查两个进程是否存活，完整任务核验结果最多复用 60 秒。升级时自动交接。退出终端不影响宿主，注销后下次登录再启动。倒计时等前台命令的生命周期不变。
+
+卸载 Windows 安装版可运行 `node install-rbx.mjs uninstall`，或 `node "$env:LOCALAPPDATA\roblox-cloud-cli-install\scheduled-rbx.mjs" uninstall`。卸载会停止并移除两项计划任务，移除本安装的 PATH 条目、启动入口和可识别的版本目录。账号凭证、备份和历史记录保留。
+
 安装程序为当前 Windows 用户注册 `RBX CLI Update <安装路径摘要>` 计划任务。登录时检查一次，
 登录期间每小时检查一次 GitHub Releases。每次检查独立运行，完成后退出。电脑休眠时不会被唤醒，
 错过的检查由 Windows 在可运行时补跑。允许使用电池供电。用户需要有注册计划任务的权限。
@@ -33,7 +37,7 @@ rbx update --check
 rbx update
 ```
 
-- `rbx update --status` 只读查询本地任务配置、下次计划时间、最近检查、成功时间和最近失败原因。支持离线使用。任务配置正常不保证网络和安装成功。
+- `rbx update --status` 只读查询后台进程（JSON 的 `data.daemon`，含构建编号、运行状态、进程号、工具箱进程号及异常信息）、本地任务配置、下次计划时间、最近检查、成功时间和最近失败原因。支持离线使用。任务配置正常不保证网络和安装成功。
 - `rbx update --check` 只读查询 GitHub，显示本机和远端构建编号。
 - `rbx update` 立即检查、安装可用新版并尝试修复计划任务。下一条命令使用新版本。
 
@@ -791,7 +795,7 @@ rbx studio close --all                # 软关闭全部编辑会话（不可与 
 - 模块：`src/studio/launch.ts`、`src/studio/internal.ts`；SDK：`resolveStudioTarget`、`openStudio`、`ensureInternalStudio`、`inspectInternalPatch`、`listStudioSessions`、`windowsStudioSystem`。离线测试：`tests/studio.test.ts`、`tests/studio-internal.test.ts`。Studio 更新后的定位链、失败扩匹配与提权验证见 [Internal 补丁维护](studio-internal.md)。
 ## Studio 后台检测与恢复
 
-Windows 正式安装版通过当前用户的启动目录注册 `RBX CLI Studio Guard.lnk`。安装或更新时会启动监听器，登录时自动恢复。启动时检查现有窗口，之后只响应窗口显示、标题变化、账号 MCP 开关变化和等待中的项目加载或测试结束事件。空闲时不定时扫描，不保持 MCP 连接。源码构建和隔离升级测试不会注册启动项。
+Windows 正式安装版由当前用户的常驻进程承载 Studio 检测。升级时清理旧版匹配的 `RBX CLI Studio Guard.lnk`。安装或更新时会启动监听器，登录时自动恢复。启动时检查现有窗口，之后只响应窗口显示、标题变化、账号 MCP 开关变化和等待中的项目加载或测试结束事件。空闲时不定时扫描，不保持 MCP 连接。源码构建和隔离升级测试不会注册启动项。
 
 **安装后，已打开的官方版项目也可能自动重开。** 即使官方版已经连通 MCP，目标仍是 Internal。已验证的 Internal 编辑会话保持不动。后台不弹额外确认框，不点击保存或放弃保存，不强制结束进程，不发布项目。
 
@@ -1085,7 +1089,7 @@ CLI 创建与修改回执新增 `data.validation`：`scope=local-text`、计数�
 
 ## 工具箱与 Windows 素材预览
 
-Windows 编译版的 `asset search/get/insert` 首次使用时启动后台服务，按安装版本和数据目录隔离。复用 HTTPS 连接，不缓存查询结果。Studio 连接在首次插入时建立，后续每次仍按 Place ID 重新匹配 Edit 会话。服务空闲 120 秒自动退出。上传、授权、保存和发布不经过该服务。服务未能启动时直接执行，发出请求后连接中断不会自动重发。出现插入回执丢失时先检查目标 Studio。设置环境变量 `RBX_TOOLBOX_DIRECT=1` 可临时禁用。
+Windows 正式安装版的 `asset search/get/insert` 默认连接常驻工具箱，其他数据目录按需启动独立进程，按安装版本和数据目录隔离。复用 HTTPS 连接，不缓存查询结果。Studio 连接在首次插入时建立，后续每次仍按 Place ID 重新匹配 Edit 会话。空闲 120 秒时，常驻工具箱断开 Studio 连接，独立进程自动退出。上传、授权、保存和发布不经过该服务。服务未能启动时直接执行，发出请求后连接中断不会自动重发。出现插入回执丢失时先检查目标 Studio。设置环境变量 `RBX_TOOLBOX_DIRECT=1` 可临时禁用。
 
 ```powershell
 rbx asset search "coin" --type audio --max-duration 3 --limit 20

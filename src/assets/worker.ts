@@ -6,17 +6,30 @@ import { endpoint, sign, matches, readLine } from './pipe.js';
 import { executeToolbox, StudioPool } from './runtime.js';
 
 const { address, key } = endpoint(process.argv[2]!);
+const resident = process.argv[3] === '--resident';
 const pool = new StudioPool();
 const http = new Agent({ connections: 4, keepAliveTimeout: 60_000, keepAliveMaxTimeout: 60_000 });
 setGlobalDispatcher(http);
 let active = 0;
+let stopping = false;
 let timer: NodeJS.Timeout | undefined;
-function idle() {
-  if (active) return;
-  timer = setTimeout(() => {
+function shutdown() {
+  if (!stopping) {
+    stopping = true;
+    clearTimeout(timer);
     server.close();
+  }
+  if (!active) {
     pool.dispose();
     void http.close();
+  }
+}
+function idle() {
+  if (active) return;
+  if (stopping) return shutdown();
+  timer = setTimeout(() => {
+    if (resident) pool.dispose();
+    else shutdown();
   }, 120_000);
 }
 async function handle(socket: Socket) {
@@ -47,4 +60,11 @@ const server = createServer((socket) => {
     });
 });
 server.on('error', (e: NodeJS.ErrnoException) => process.exit(e.code === 'EADDRINUSE' ? 2 : 1));
-server.listen(address, idle);
+server.listen(address, () => {
+  if (resident) {
+    // The host owns the only writer. EOF also handles an unexpected host exit.
+    process.stdin.on('end', shutdown).on('error', shutdown).resume();
+    process.stdout.write('ready\n');
+  }
+  idle();
+});

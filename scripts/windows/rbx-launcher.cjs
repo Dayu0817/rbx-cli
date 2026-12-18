@@ -9,10 +9,14 @@ try {
   const { version } = require(join(release, 'package.json'));
   const entry = join(release, 'dist', 'cli', 'main.js');
   if (process.argv.length === 3 && process.argv[2] === '--version') {
-    const child = require('node:child_process').spawn(process.execPath, [join(release, 'install-rbx.mjs'), 'repair'], {
-      detached: true, windowsHide: true, stdio: 'ignore',
-    });
-    child.on('error', () => {}).unref();
+    let repair = true;
+    try { repair = require(join(release, 'dist', 'cli', 'daemon-health.js')).needsMaintenance(release); } catch {}
+    if (repair) {
+      const child = require('node:child_process').spawn(process.execPath, [join(release, 'install-rbx.mjs'), 'repair'], {
+        detached: true, windowsHide: true, stdio: 'ignore',
+      });
+      child.on('error', () => {}).unref();
+    }
     console.log(version + '+build.' + build);
   } else {
     process.argv[1] = entry;

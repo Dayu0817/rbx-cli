@@ -346,15 +346,69 @@ static class StudioGuard {
             } catch (Exception) { }
         }
     }
-    static int Listen(string node) {
+    // The host owns the toolbox worker's stdin. Closing it drains existing requests.
+    static void Toolbox(string node, string root, DirectoryInfo release, bool isolated) {
+        var worker = Path.Combine(release.FullName, "dist", "assets", "worker.js");
+        var local = isolated ? root : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var home = Path.Combine(local, "roblox-cloud-cli");
+        var state = Path.Combine(release.FullName, "daemon.json");
+        int failures = 0;
+        string lastError = null;
+        using (var host = Process.GetCurrentProcess()) {
+            Action<int> report = pid => {
+                try {
+                    var tmp = state + "." + host.Id + ".tmp";
+                    File.WriteAllText(tmp, Json.Serialize(new { pid=host.Id, build=release.Name, toolboxPid=pid,
+                        startedAt=host.StartTime.ToUniversalTime().ToString("o"), restarts=failures, lastError }));
+                    if (File.Exists(state)) File.Replace(tmp, state, null); else File.Move(tmp, state);
+                } catch (IOException) { }
+            };
+            while (true) {
+                report(0);
+                try {
+                    var info = new ProcessStartInfo(node, "\"" + worker + "\" \"" + home + "\" --resident") {
+                        WorkingDirectory=release.FullName, UseShellExecute=false, CreateNoWindow=true,
+                        RedirectStandardInput=true, RedirectStandardOutput=true
+                    };
+                    foreach (var key in info.EnvironmentVariables.Keys.Cast<string>().ToArray())
+                        if (!System.Text.RegularExpressions.Regex.IsMatch(key, @"(?i)^(systemroot|windir|comspec|path|pathext|appdata|localappdata|userprofile|programfiles(\(x86\))?|programdata|temp|tmp|https?_proxy|no_proxy|node_extra_ca_certs|node_use_env_proxy)$"))
+                            info.EnvironmentVariables.Remove(key);
+                    info.EnvironmentVariables["LOCALAPPDATA"] = local;
+                    using (var child = Process.Start(info)) {
+                        var ready = child.StandardOutput.ReadLineAsync();
+                        if (!ready.Wait(15000)) child.Kill();
+                        else if (ready.Result == "ready") report(child.Id);
+                        child.WaitForExit();
+                        lastError = "Toolbox exit " + child.ExitCode + " at " + DateTime.UtcNow.ToString("o");
+                    }
+                } catch (Exception e) { lastError = e.GetType().Name + " at " + DateTime.UtcNow.ToString("o"); }
+                failures++;
+                report(0);
+                Thread.Sleep(Math.Min(30000, failures * 1000));
+            }
+        }
+    }
+    static int Listen(string node, bool daemon) {
         Environment.SetEnvironmentVariable("RBX_GUARD_STARTED", Start(Process.GetCurrentProcess()).ToString());
         string dir = AppDomain.CurrentDomain.BaseDirectory;
         var release = new DirectoryInfo(dir).Parent.Parent;
         string root = release.Parent.Parent.FullName;
-        using (var mutex = new Mutex(false, @"Local\RBXStudioGuard"))
-        using (var version = new Mutex(false, @"Local\RBXStudioGuard-" + release.Name)) {
+        bool isolated = !String.Equals(root, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "roblox-cloud-cli-install"), StringComparison.OrdinalIgnoreCase);
+        string key = isolated ? @"Local\RBXTest-" + release.Parent.Parent.Name : @"Local\RBXStudioGuard";
+        using (var mutex = new Mutex(false, key))
+        using (var version = new Mutex(false, key + "-" + release.Name)) {
             try { if (!version.WaitOne(0)) return 0; } catch (AbandonedMutexException) { }
             try { if (!mutex.WaitOne(TimeSpan.FromMinutes(5))) return 0; } catch (AbandonedMutexException) { }
+            if (daemon) {
+                var toolbox = new Thread(() => Toolbox(node, root, release, isolated)) { IsBackground=true };
+                toolbox.Start();
+            }
+            if (isolated) {
+                using (var pointer = Watch(root, "current", () => Wake.Set())) {
+                    while (File.ReadAllText(Path.Combine(root, "current")).Trim() == release.Name) Wake.WaitOne();
+                }
+                return 0;
+            }
             var show = SetWinEventHook(0x8002, 0x8005, IntPtr.Zero, Callback, 0, 0, 2);
             var title = SetWinEventHook(0x800C, 0x800C, IntPtr.Zero, Callback, 0, 0, 2);
             if (show == IntPtr.Zero || title == IntPtr.Zero) return 2;
@@ -374,7 +428,7 @@ static class StudioGuard {
             if (args.Length == 1 && args[0] == "snapshot") Snapshot();
             else if (args.Length == 1 && args[0] == "close") CloseBatch();
             else if (args.Length == 1 && args[0] == "enable") Output(Enable());
-            else if (args.Length == 2 && args[0] == "watch") return Listen(args[1]);
+            else if (args.Length == 2 && (args[0] == "watch" || args[0] == "daemon")) return Listen(args[1], args[0] == "daemon");
             else return 2;
             return 0;
         } catch (Exception) { return 1; }

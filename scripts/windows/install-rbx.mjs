@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -237,29 +237,6 @@ if ($env:RBX_TASK_REPAIR -eq '1' -and !$state.healthy) {
 if (!$state) { $state = @{ healthy = $false; enabled = $false } }
 if ($state.healthy -and $env:RBX_TASK_REPAIR -eq '1') {
     $startup = if ($env:RBX_STARTUP_DIR) { $env:RBX_STARTUP_DIR } else { [Environment]::GetFolderPath('Startup') }
-    # Only the real per-user install owns the listener. Staging and upgrade tests
-    # must never start a worker against the desktop or create a login shortcut.
-    if (!$env:RBX_STARTUP_DIR -and $env:RBX_INSTALL_ROOT -eq (Join-Path $env:LOCALAPPDATA 'roblox-cloud-cli-install')) {
-        $build = [IO.File]::ReadAllText((Join-Path $env:RBX_INSTALL_ROOT 'current')).Trim()
-        if ($build -notmatch '^[1-9][0-9]*$') { throw 'Invalid guard build' }
-        $guard = Join-Path $env:RBX_INSTALL_ROOT "versions\$build\dist\studio\StudioGuard.exe"
-        if (Test-Path -LiteralPath $guard -PathType Leaf) {
-            $guardArgs = 'watch "' + $env:RBX_INSTALL_NODE + '"'
-            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $startup 'RBX CLI Studio Guard.lnk'))
-            if ($shortcut.TargetPath -ne $guard -or $shortcut.Arguments -cne $guardArgs) {
-                $shortcut.TargetPath = $guard
-                $shortcut.Arguments = $guardArgs
-                $shortcut.WorkingDirectory = Split-Path -Parent $guard
-                $shortcut.Save()
-            }
-            $running = $null
-            if ([Threading.Mutex]::TryOpenExisting(('Local\RBXStudioGuard-' + $build), [ref]$running)) {
-                $running.Dispose()
-            } else {
-                Start-Process -FilePath $guard -ArgumentList $guardArgs -WindowStyle Hidden
-            }
-        }
-    }
     $path = Join-Path $startup 'Roblox Cloud CLI Update.lnk'
     if (Test-Path -LiteralPath $path) {
         $link = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
@@ -268,6 +245,105 @@ if ($state.healthy -and $env:RBX_TASK_REPAIR -eq '1') {
         }
     }
 }
+$daemonName = $name.Replace('RBX CLI Update ', 'RBX CLI Daemon ')
+function Read-DaemonTask {
+    try { return $folder.GetTask($daemonName) }
+    catch { if ($_.Exception.HResult -ne -2147024894) { throw } }
+}
+function Test-DaemonTask($task) {
+    if (!$task -or !$task.Enabled) { return $false }
+    $d = $task.Definition
+    if ($d.Triggers.Count -ne 2 -or $d.Actions.Count -ne 1) { return $false }
+    $a = $d.Actions.Item(1)
+    $t = $d.Triggers.Item(1)
+    $timer = $d.Triggers.Item(2)
+    return $d.Actions.Count -eq 1 -and $a.Path -eq $hostExe -and $a.Arguments -ceq $hostArgs -and
+        $d.Principal.LogonType -eq 3 -and $d.Principal.RunLevel -eq 0 -and
+        $t.Enabled -and $t.Type -eq 9 -and !$t.EndBoundary -and
+        $timer.Enabled -and $timer.Type -eq 1 -and !$timer.EndBoundary -and
+        $timer.Repetition.Interval -in 'PT1M','PT60S' -and !$timer.Repetition.Duration -and
+        $d.Settings.ExecutionTimeLimit -eq 'PT0S' -and $d.Settings.MultipleInstances -eq 2 -and
+        !$d.Settings.DisallowStartIfOnBatteries -and !$d.Settings.StopIfGoingOnBatteries
+}
+function Get-DaemonHealth {
+    $root = $env:RBX_INSTALL_ROOT
+    $build = [IO.File]::ReadAllText((Join-Path $root 'current')).Trim()
+    if ($build -notmatch '^[1-9][0-9]*$') { throw 'Invalid background build' }
+    $release = Join-Path $root "versions\$build"
+    $hostExe = Join-Path $release 'dist\studio\StudioGuard.exe'
+    $hostArgs = 'daemon "' + $env:RBX_INSTALL_NODE + '"'
+    $task = Read-DaemonTask
+    $valid = Test-DaemonTask $task
+    $repair = $env:RBX_TASK_REPAIR -eq '1'
+    if ($repair -and !$valid) {
+        if (!(Test-Path -LiteralPath $hostExe -PathType Leaf)) { throw 'Background host missing' }
+        $d = $service.NewTask(0)
+        $d.Principal.UserId = $id
+        $d.Principal.LogonType = 3
+        $d.Principal.RunLevel = 0
+        $d.Settings.ExecutionTimeLimit = 'PT0S'
+        $d.Settings.MultipleInstances = 2
+        $d.Settings.StartWhenAvailable = $true
+        $d.Settings.DisallowStartIfOnBatteries = $false
+        $d.Settings.StopIfGoingOnBatteries = $false
+        $t = $d.Triggers.Create(9)
+        $t.UserId = $id
+        $timer = $d.Triggers.Create(1)
+        $timer.StartBoundary = (Get-Date).AddMinutes(1).ToString('yyyy-MM-ddTHH:mm:ss')
+        $timer.Repetition.Interval = 'PT1M'
+        $a = $d.Actions.Create(0)
+        $a.Path = $hostExe
+        $a.Arguments = $hostArgs
+        $a.WorkingDirectory = $release
+        $null = $folder.RegisterTaskDefinition($daemonName, $d, 6, $id, $null, 3)
+        $task = Read-DaemonTask
+        $valid = Test-DaemonTask $task
+        if (!$valid) { throw 'Background task verification failed' }
+    }
+    $file = Join-Path $release 'daemon.json'
+    $until = [DateTime]::UtcNow.AddSeconds(12)
+    $launched = $false
+    do {
+        $running = $false
+        $ready = $false
+        $info = $null
+        try {
+            $info = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+            $proc = Get-Process -Id $info.pid -ErrorAction Stop
+            $running = $proc.Path -eq $hostExe -and $proc.StartTime.ToUniversalTime().ToString('o') -eq $info.startedAt
+            if ($running -and $info.toolboxPid) {
+                $child = Get-Process -Id $info.toolboxPid -ErrorAction Stop
+                $ready = $child.Path -eq $env:RBX_INSTALL_NODE -and $child.StartTime -ge $proc.StartTime
+            }
+        } catch {}
+        if (!$repair -or $ready -or ($running -and !$launched)) { break }
+        if ($task.State -ne 4 -and !$launched) {
+            $null = $task.Run($null)
+            $launched = $true
+        }
+        Start-Sleep -Milliseconds 200
+        $task = Read-DaemonTask
+    } while ([DateTime]::UtcNow -lt $until)
+    if ($repair -and !$running) { throw 'Background host failed to start' }
+    if ($repair -and $running -and !$env:RBX_STARTUP_DIR) {
+        $old = Join-Path ([Environment]::GetFolderPath('Startup')) 'RBX CLI Studio Guard.lnk'
+        if (Test-Path -LiteralPath $old) {
+            $link = (New-Object -ComObject WScript.Shell).CreateShortcut($old)
+            if ($link.TargetPath.StartsWith((Join-Path $root 'versions\'), [StringComparison]::OrdinalIgnoreCase) -and
+                $link.TargetPath.EndsWith('\dist\studio\StudioGuard.exe', [StringComparison]::OrdinalIgnoreCase) -and
+                $link.Arguments.StartsWith('watch "')) { Remove-Item -LiteralPath $old }
+        }
+    }
+    return [pscustomobject]@{taskName=$daemonName; registered=$valid; running=$running; healthy=($valid -and $running -and $ready)
+        build=[int]$build; pid=if($running){$info.pid}else{$null}; startedAt=if($running){$info.startedAt}else{$null};
+        toolboxPid=if($ready){$info.toolboxPid}else{$null}; restarts=$info.restarts; lastError=$info.lastError
+        error=if(!$valid){'Login task missing or outdated'}elseif(!$running){'Host stopped'}elseif(!$ready){'Toolbox not ready'}else{$null} }
+}
+$real = $env:RBX_INSTALL_ROOT -eq (Join-Path $env:LOCALAPPDATA 'roblox-cloud-cli-install')
+if (($real -and !$env:RBX_STARTUP_DIR) -or $env:RBX_TEST_DAEMON -eq '1' -or (!$real -and (Read-DaemonTask))) {
+    $health = Get-DaemonHealth
+    $state | Add-Member NoteProperty daemon $health
+}
 $state | ConvertTo-Json -Compress
 `;
 
@@ -275,13 +351,74 @@ export function taskName(root) {
   return 'RBX CLI Update ' + createHash('sha256').update(resolve(root).toLowerCase()).digest('hex').slice(0, 16);
 }
 
-function taskState(root, repair, startupDir = '') {
+// Never remove the whole install directory. It can contain user backups.
+export async function uninstall(root) {
+  const actual = join(process.env.LOCALAPPDATA, 'roblox-cloud-cli-install');
+  const real = resolve(root).toLowerCase() === resolve(actual).toLowerCase();
+  const done = await withLock(root, 'install', () => withLock(root, 'maintenance', async () => {
+    const powershell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    run(powershell, ['-NoProfile', '-NonInteractive', '-Command', String.raw`
+$ErrorActionPreference = 'Stop'
+$root = $env:RBX_INSTALL_ROOT
+$s = New-Object -ComObject Schedule.Service
+$s.Connect()
+$folder = $s.GetFolder('\')
+$name = $env:RBX_TASK_NAME
+foreach ($n in $name, $name.Replace('Update','Daemon')) {
+    try { $task = $folder.GetTask($n) }
+    catch { if ($_.Exception.HResult -eq -2147024894) { continue }; throw }
+    $action = $task.Definition.Actions.Item(1)
+    if ($n -eq $name) {
+        if ($action.Arguments -ne ('"' + (Join-Path $root 'scheduled-rbx.mjs') + '" scheduled')) { throw 'Unexpected update task' }
+    } elseif (!$action.Path.StartsWith((Join-Path $root 'versions\'),[StringComparison]::OrdinalIgnoreCase) -or
+        !$action.Path.EndsWith('\dist\studio\StudioGuard.exe',[StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected daemon task' }
+    $task.Enabled = $false
+    if ($task.State -eq 4 -or $task.GetInstances(0).Count) { $task.Stop(0) }
+    $folder.DeleteTask($n,0)
+}
+if ($env:RBX_REAL_INSTALL -eq '1') {
+    $bin = Join-Path $root 'bin'
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true)
+    try {
+        $path = $key.GetValue('Path','',[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        if (($path -split ';') -contains $bin) {
+            $new = (($path -split ';') | Where-Object { $_ -ne $bin }) -join ';'
+            $key.SetValue('Path',$new,$key.GetValueKind('Path'))
+        }
+    } finally { $key.Dispose() }
+    $old = Join-Path ([Environment]::GetFolderPath('Startup')) 'RBX CLI Studio Guard.lnk'
+    if (Test-Path -LiteralPath $old) {
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut($old)
+        if ($link.TargetPath.StartsWith((Join-Path $root 'versions\'),[StringComparison]::OrdinalIgnoreCase) -and
+            $link.TargetPath.EndsWith('\dist\studio\StudioGuard.exe',[StringComparison]::OrdinalIgnoreCase) -and
+            $link.Arguments.StartsWith('watch "')) { Remove-Item -LiteralPath $old }
+    }
+}
+exit 0`], { env: { ...process.env, RBX_INSTALL_ROOT: root, RBX_TASK_NAME: taskName(root), RBX_REAL_INSTALL: real ? '1' : '0' } });
+    for (const file of ['current', 'bin/rbx.cmd', 'rbx-launcher.cjs', 'scheduled-rbx.mjs', 'update-rbx.mjs']) {
+      await rm(join(root, file), { force: true });
+    }
+    const versions = join(root, 'versions');
+    if (existsSync(versions)) for (const item of await readdir(versions, { withFileTypes: true })) {
+      if (!item.isDirectory() || !/^[1-9]\d*$/.test(item.name)) continue;
+      const dir = join(versions, item.name);
+      const meta = await readFile(join(dir, 'rbx-release.json'), 'utf8').then(JSON.parse).catch(() => null);
+      if (meta?.build === Number(item.name) && /^[a-f0-9]{40}$/.test(meta.commit)) {
+        await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      }
+    }
+    return true;
+  }, 15));
+  if (!done) throw new Error('Installation or maintenance in progress. Try again later.');
+}
+
+function taskState(root, repair, startupDir = '', testDaemon = false) {
   const powershell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   return JSON.parse(run(powershell, ['-NoProfile', '-NonInteractive', '-Command', schedulerScript], {
     timeout: 30_000,
     env: { ...process.env, RBX_TASK_NAME: taskName(root), RBX_TASK_REPAIR: repair ? '1' : '0',
       RBX_INSTALL_ROOT: root, RBX_INSTALL_NODE: node, RBX_INSTALL_WORKER: join(root, 'scheduled-rbx.mjs'),
-      RBX_STARTUP_DIR: startupDir },
+      RBX_TEST_DAEMON: testDaemon && startupDir === root ? '1' : '0', RBX_STARTUP_DIR: startupDir },
   }));
 }
 
@@ -317,13 +454,15 @@ function message(error) {
   return String(error.message).split(/\r?\n/)[0].slice(0, 300);
 }
 
-export async function repairUpdates(root, startupDir = '', retries = 0) {
+export async function repairUpdates(root, startupDir = '', retries = 0, testDaemon = false) {
   return withLock(root, 'maintenance', async () => {
     try {
       const release = join(root, 'versions', String(await currentBuild(root)));
       await replaceFile(join(release, 'rbx-launcher.cjs'), join(root, 'rbx-launcher.cjs'));
       await replaceFile(join(release, 'install-rbx.mjs'), join(root, 'scheduled-rbx.mjs'));
-      return taskState(root, true, startupDir);
+      const state = taskState(root, true, startupDir, testDaemon);
+      if (state.healthy && state.daemon?.healthy) await writeFile(join(release, 'tasks-verified'), '');
+      return state;
     } catch (error) {
       await record(root, { source: 'maintenance', status: 'failed', error: message(error) });
       throw error;
@@ -339,7 +478,7 @@ export async function updateStatus(root) {
   const checks = events.filter(e => e.source !== 'maintenance');
   const workerPresent = existsSync(join(root, 'scheduled-rbx.mjs'));
   return { currentBuild: await currentBuild(root), taskName: taskName(root), ...task,
-    workerPresent, healthy: task.healthy && workerPresent,
+    workerPresent, healthy: task.healthy && workerPresent && (task.daemon?.healthy ?? true),
     lastCheck: checks[0] ?? null,
     lastSuccess: checks.find(e => ['updated', 'up_to_date'].includes(e.status))?.at ?? null,
     lastFailure: events.find(e => e.status === 'failed') ?? null };
@@ -378,6 +517,11 @@ async function main() {
 
   const script = fileURLToPath(import.meta.url);
   const [mode] = process.argv.slice(2);
+  if (mode === 'uninstall') {
+    await uninstall(join(process.env.LOCALAPPDATA, 'roblox-cloud-cli-install'));
+    console.log('rbx uninstalled. Credentials and backups retained.');
+    return;
+  }
   if (mode === 'scheduled') {
     await runUpdate(dirname(script), 'scheduled');
     return;

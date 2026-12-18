@@ -62,4 +62,5 @@ jobs:
       - run: |
           ./scripts/windows/package-rbx.ps1 -Build 1 -Commit $env:GITHUB_SHA -OutFile upgrade-test/old.zip
           ./scripts/windows/package-rbx.ps1 -Build 2 -Commit $env:GITHUB_SHA -OutFile upgrade-test/new.zip
-          node --test scripts/windows/upgrade-smoke.mjs scripts/windows/update-task-smoke.mjs
+          ./scripts/windows/build-studio-guard.ps1
+          node --test scripts/windows/upgrade-smoke.mjs scripts/windows/update-task-smoke.mjs scripts/windows/daemon-smoke.mjs
