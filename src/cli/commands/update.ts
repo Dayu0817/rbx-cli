@@ -1,5 +1,7 @@
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { access } from 'node:fs/promises';
-import { basename, dirname } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Command } from 'commander';
 import { AppError } from '../../core/errors.js';
@@ -12,9 +14,23 @@ interface UpdateResult {
   previousBuild?: number;
 }
 
+interface UpdateHealth {
+  currentBuild: number;
+  taskName: string;
+  healthy: boolean;
+  workerPresent: boolean;
+  nextRun?: string;
+  lastResult?: number;
+  lastCheck: { at: string; status: string } | null;
+  lastSuccess: string | null;
+  lastFailure: { at: string; error: string } | null;
+  error?: string;
+}
+
 interface WindowsUpdater {
+  updateStatus(root: string): Promise<UpdateHealth>;
   checkLatest(root: string, fetchRelease: typeof fetch, signal: AbortSignal): Promise<UpdateResult>;
-  installLatest(root: string, fetchRelease: typeof fetch, signal: AbortSignal): Promise<UpdateResult | undefined>;
+  runUpdate(root: string, source: string, fetchRelease: typeof fetch, signal: AbortSignal): Promise<UpdateResult | undefined>;
 }
 
 function renderUpdate(result: UpdateResult): string {
@@ -28,17 +44,39 @@ function renderUpdate(result: UpdateResult): string {
 }
 
 export function registerUpdate(program: Command, json: () => boolean, signal: AbortSignal): void {
+  const packageDirectory = new URL('../../../', import.meta.url);
+  const release = fileURLToPath(packageDirectory);
+  const versions = dirname(release);
+  const root = dirname(versions);
+  const moduleUrl = new URL('install-rbx.mjs', packageDirectory);
+  const managed = basename(versions) === 'versions' && /^[1-9]\d*$/.test(basename(release));
+  const args = process.argv.slice(2);
+  const updateCommand = args.filter((arg, i) => args[i - 1] !== '--home' && !arg.startsWith('-'))[0] === 'update';
+  if (process.platform === 'win32' && managed && !updateCommand) {
+    try {
+      const active = readFileSync(join(root, 'current'), 'utf8').trim();
+      // Legacy installers run the final --version probe just before switching current.
+      const migrating = args.length === 1 && args[0] === '--version' &&
+        Number(active) < Number(basename(release)) && existsSync(join(root, 'update-rbx.mjs')) &&
+        !existsSync(join(root, 'scheduled-rbx.mjs'));
+      if (active === basename(release) || migrating) {
+        const child = spawn(process.execPath, [fileURLToPath(moduleUrl), 'repair'], {
+          detached: true, windowsHide: true, stdio: 'ignore',
+        });
+        child.on('error', () => {}).unref();
+      }
+    } catch { /* Maintenance must not prevent use of the CLI. */ }
+  }
   program.command('update')
     .description('Check for and install the latest Windows CLI build')
     .option('--check', 'Check for a new build without downloading or installing it')
-    .action(async ({ check }: { check?: boolean }) => {
+    .option('--status', 'Show local automatic update health and recent results')
+    .action(async ({ check, status }: { check?: boolean; status?: boolean }) => {
+      if (check && status) throw new AppError('ARGUMENT_ERROR', 'Choose --check or --status.');
       if (process.platform !== 'win32') {
         throw new AppError('UNSUPPORTED_PLATFORM', 'rbx update requires the managed Windows installation.');
       }
-      const packageDirectory = new URL('../../../', import.meta.url);
-      const versions = dirname(fileURLToPath(packageDirectory));
-      const moduleUrl = new URL('install-rbx.mjs', packageDirectory);
-      if (basename(versions) !== 'versions' || !/^[1-9]\d*$/.test(basename(fileURLToPath(packageDirectory)))) {
+      if (!managed) {
         throw new AppError('ARGUMENT_ERROR', 'rbx update requires installation with install-rbx.mjs.');
       }
       try {
@@ -50,14 +88,26 @@ export function registerUpdate(program: Command, json: () => boolean, signal: Ab
       let result: UpdateResult | undefined;
       try {
         const updater: WindowsUpdater = await import(moduleUrl.href);
-        const root = dirname(versions);
+        if (status) {
+          const health = await updater.updateStatus(root);
+          emit(health, json(), [
+            `Build ${health.currentBuild} | ${health.taskName}: ${health.healthy ? 'ready' : 'needs repair'}`,
+            `Next scheduled check: ${health.nextRun ?? 'unknown'}`,
+            health.lastResult !== undefined && `Windows task result: ${health.lastResult}`,
+            `Last check: ${health.lastCheck ? health.lastCheck.at + ' ' + health.lastCheck.status : 'unknown'}`,
+            `Last success: ${health.lastSuccess ?? 'unknown'}`,
+            `Last failure: ${health.lastFailure ? health.lastFailure.at + ' ' + clean(health.lastFailure.error) : 'none recorded'}`,
+            health.error && clean(health.error),
+          ].filter(Boolean).join('\n'));
+          return;
+        }
         result = check
           ? await updater.checkLatest(root, fetch, signal)
-          : await updater.installLatest(root, fetch, signal);
+          : await updater.runUpdate(root, 'manual', fetch, signal);
       } catch (error) {
         if (signal.aborted) throw new AppError('CANCELLED', 'Update cancelled.');
         const detail = error instanceof Error ? clean(error.message) : 'Unknown error.';
-        throw new AppError('UPDATE_FAILED', `Could not ${check ? 'check for updates' : 'update rbx'}. ${detail}`);
+        throw new AppError('UPDATE_FAILED', `Could not ${status ? 'read update status' : check ? 'check for updates' : 'update rbx'}. ${detail}`);
       }
       if (!result) throw new AppError('STORAGE_LOCKED', 'An rbx update is already running. Try again when it finishes.');
       emit(result, json(), renderUpdate(result));

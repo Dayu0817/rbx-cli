@@ -1,11 +1,12 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
-import { installLatest, writeCommand, writeStartupShortcut } from './install-rbx.mjs';
+import { installLatest, writeCommand, taskName, updateStatus } from './install-rbx.mjs';
 
 function fixtureRelease(build, archive, digest = createHash('sha256').update(archive).digest('hex')) {
   let downloads = 0;
@@ -56,9 +57,6 @@ test('Windows CLI installs, rejects a corrupt update, and activates the next bui
     const old = fixtureRelease(1, oldArchive);
     assert.equal((await installLatest(root, old.fetch)).currentBuild, 1);
     const bin = await writeCommand(root);
-    const shortcut = writeStartupShortcut(root, join(root, 'update-rbx.mjs'), { startupDir: root });
-    assert.equal(shortcut, join(root, 'Roblox Cloud CLI Update.lnk'));
-    await access(shortcut);
     const rbx = (args, nodeOptions = process.env.NODE_OPTIONS) => execFileSync(process.env.ComSpec, ['/d', '/c', 'rbx.cmd', ...args], {
       cwd: bin, encoding: 'utf8', windowsHide: true, env: { ...process.env, NODE_OPTIONS: nodeOptions },
     }).trim();
@@ -79,12 +77,54 @@ test('Windows CLI installs, rejects a corrupt update, and activates the next bui
       status: 'updated', previousBuild: 1, currentBuild: 2, latestBuild: 2,
     });
     assert.match(rbx(['--version']), /\+build\.2$/);
+    await waitForTask(root);
+    removeTestTask(root);
+    assert.equal(JSON.parse(rbx(['--json', 'update', '--status'])).data.healthy, false);
     assert.match(rbx(['--help']), /Usage: rbx/);
+    await waitForTask(root);
     assert.match(rbx(['update', '--check'], checkOnly), /up to date \(build 2\)/);
     assert.match(rbx(['update'], checkOnly), /up to date \(build 2\)/);
+    const health = JSON.parse(rbx(['--json', 'update', '--status'])).data;
+    assert.ok(health.healthy && health.workerPresent);
+    assert.equal(health.currentBuild, 2);
+    assert.equal(health.lastCheck.status, 'up_to_date');
     assert.equal((await installLatest(root, old.fetch)).status, 'up_to_date');
-    assert.match(rbx(['--version']), /\+build\.2$/);
+    assert.equal(await readFile(join(root, 'current'), 'utf8'), '2');
   } finally {
+    removeTestTask(root);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+async function waitForTask(root) {
+  for (let i = 0; i < 10; i++) {
+    if ((await updateStatus(root)).healthy) return;
+    await delay(250);
+  }
+  assert.fail('Expected a healthy update task');
+}
+
+function removeTestTask(root) {
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+    $ErrorActionPreference = 'Stop'
+    $service = New-Object -ComObject Schedule.Service
+    $service.Connect()
+    try { $service.GetFolder('\\').DeleteTask('${taskName(root)}', 0) }
+    catch { if ($_.Exception.HResult -ne -2147024894) { throw } }
+  `], { windowsHide: true });
+}
+
+test('legacy activation migrates without a subsequent CLI command', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'rbx-legacy-test-'));
+  try {
+    const archive = await readFile(resolve(process.env.RBX_UPGRADE_TEST_DIR ?? 'upgrade-test', 'new.zip'));
+    await writeFile(join(root, 'current'), '1');
+    await writeFile(join(root, 'update-rbx.mjs'), '// legacy updater');
+    // installLatest uses the legacy sequence: probe versions/2, then replace current.
+    await installLatest(root, fixtureRelease(2, archive).fetch);
+    await waitForTask(root);
+  } finally {
+    removeTestTask(root);
     await rm(root, { recursive: true, force: true });
   }
 });

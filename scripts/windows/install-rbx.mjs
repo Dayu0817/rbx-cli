@@ -1,17 +1,16 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { setTimeout } from 'node:timers/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const repository = 'Hollower233/rbx-cli';
 const archiveName = 'rbx-windows.zip';
 const node = process.execPath;
 const npm = join(dirname(node), 'node_modules', 'npm', 'bin', 'npm-cli.js');
-const hour = 60 * 60 * 1000;
 
 function run(executable, args, options = {}) {
   const result = spawnSync(executable, args, {
@@ -24,7 +23,7 @@ function run(executable, args, options = {}) {
   return result.stdout;
 }
 
-async function withLock(root, name, action) {
+async function withLock(root, name, action, retries = 0) {
   const hash = createHash('sha256').update(resolve(root).toLowerCase()).digest('hex');
   const pipe = `\\\\.\\pipe\\roblox-cloud-cli-${name}-${hash}`;
   const server = createServer((socket) => socket.destroy());
@@ -34,7 +33,11 @@ async function withLock(root, name, action) {
       server.listen(pipe, ready);
     });
   } catch (error) {
-    if (error.code === 'EADDRINUSE') return;
+    if (error.code === 'EADDRINUSE') {
+      if (!retries) return;
+      await delay(200);
+      return withLock(root, name, action, retries - 1);
+    }
     throw error;
   }
   try {
@@ -166,50 +169,182 @@ if ($env:RBX_INSTALL_BIN) {
         $key.Dispose()
     }
 }
-
-$shell = New-Object -ComObject WScript.Shell
-$startup = if ($env:RBX_STARTUP_DIR) { $env:RBX_STARTUP_DIR } else { [Environment]::GetFolderPath('Startup') }
-$path = Join-Path $startup 'Roblox Cloud CLI Update.lnk'
-$shortcut = $shell.CreateShortcut($path)
-$shortcut.TargetPath = $env:RBX_INSTALL_NODE
-$shortcut.Arguments = '"' + $env:RBX_INSTALL_WORKER + '" launch "' + $path + '"'
-$shortcut.WorkingDirectory = $env:RBX_INSTALL_ROOT
-$shortcut.WindowStyle = 7
-$shortcut.Save()
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-[Console]::Write($path)
 `;
 
-export function writeStartupShortcut(root, worker, { bin = '', startupDir = '' } = {}) {
+function configurePath(bin) {
   const powershell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  return run(powershell, ['-NoProfile', '-NonInteractive', '-Command', configureWindowsScript], {
-    env: {
-      ...process.env, RBX_INSTALL_BIN: bin, RBX_STARTUP_DIR: startupDir,
-      RBX_INSTALL_ROOT: root, RBX_INSTALL_NODE: node, RBX_INSTALL_WORKER: worker,
-    },
-  }).trim();
-}
-
-function startWatcher(worker, shortcut) {
-  const child = spawn(node, [worker, 'watch', shortcut], {
-    detached: true, windowsHide: true, stdio: 'ignore',
+  run(powershell, ['-NoProfile', '-NonInteractive', '-Command', configureWindowsScript], {
+    env: { ...process.env, RBX_INSTALL_BIN: bin },
   });
-  child.unref();
 }
 
-async function watch(root, shortcut) {
-  await withLock(root, 'watch', async () => {
-    while (existsSync(shortcut)) {
-      const errorLog = join(root, 'last-update-error.txt');
-      try {
-        await installLatest(root);
-        await rm(errorLog, { force: true });
-      } catch (error) {
-        await writeFile(errorLog, `${new Date().toISOString()} ${error.message}\n`);
-      }
-      await setTimeout(hour);
+// Use an interactive, least-privilege task. No stored password or elevation.
+const schedulerScript = String.raw`
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$service = New-Object -ComObject Schedule.Service
+$service.Connect()
+$folder = $service.GetFolder('\')
+$id = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$name = $env:RBX_TASK_NAME
+$arguments = '"' + $env:RBX_INSTALL_WORKER + '" scheduled'
+function Read-UpdateTask {
+    try { $task = $folder.GetTask($name) }
+    catch { if ($_.Exception.HResult -eq -2147024894) { return $null }; throw }
+    $def = $task.Definition
+    $action = $def.Actions.Item(1)
+    $valid = $task.Enabled -and $def.Settings.StartWhenAvailable -and
+        !$def.Settings.DisallowStartIfOnBatteries -and !$def.Settings.StopIfGoingOnBatteries -and
+        $def.Settings.MultipleInstances -eq 2 -and !$def.Settings.WakeToRun -and
+        $def.Actions.Count -eq 1 -and $action.Path -eq $env:RBX_INSTALL_NODE -and
+        $action.Arguments -ceq $arguments -and $def.Triggers.Count -eq 2 -and
+        $def.Principal.LogonType -eq 3 -and $def.Principal.RunLevel -eq 0
+    $hourly = $false
+    $login = $false
+    foreach ($trigger in $def.Triggers) {
+        if (!$trigger.Enabled -or $trigger.EndBoundary) { continue }
+        if ($trigger.Type -eq 1 -and $trigger.Repetition.Interval -in 'PT1H','PT60M' -and !$trigger.Repetition.Duration) { $hourly = $true }
+        if ($trigger.Type -eq 9) { $login = $true }
     }
-  });
+    [pscustomobject]@{ healthy = ($valid -and $hourly -and $login); enabled = $task.Enabled
+        lastResult = $task.LastTaskResult; nextRun = $task.NextRunTime.ToUniversalTime().ToString('o') }
+}
+$state = Read-UpdateTask
+if ($env:RBX_TASK_REPAIR -eq '1' -and !$state.healthy) {
+    $def = $service.NewTask(0)
+    $def.Principal.UserId = $id
+    $def.Principal.LogonType = 3
+    $def.Principal.RunLevel = 0
+    $def.Settings.StartWhenAvailable = $true
+    $def.Settings.WakeToRun = $false
+    $def.Settings.DisallowStartIfOnBatteries = $false
+    $def.Settings.StopIfGoingOnBatteries = $false
+    $def.Settings.ExecutionTimeLimit = 'PT30M'
+    $def.Settings.MultipleInstances = 2
+    $login = $def.Triggers.Create(9)
+    $login.UserId = $id
+    $timer = $def.Triggers.Create(1)
+    $timer.StartBoundary = (Get-Date).AddHours(1).ToString('yyyy-MM-ddTHH:mm:ss')
+    $timer.Repetition.Interval = 'PT1H'
+    $action = $def.Actions.Create(0)
+    $action.Path = $env:RBX_INSTALL_NODE
+    $action.Arguments = $arguments
+    $action.WorkingDirectory = $env:RBX_INSTALL_ROOT
+    $null = $folder.RegisterTaskDefinition($name, $def, 6, $id, $null, 3)
+    $state = Read-UpdateTask
+    if (!$state.healthy) { throw 'Task verification failed' }
+}
+if (!$state) { $state = @{ healthy = $false; enabled = $false } }
+if ($state.healthy -and $env:RBX_TASK_REPAIR -eq '1') {
+    $startup = if ($env:RBX_STARTUP_DIR) { $env:RBX_STARTUP_DIR } else { [Environment]::GetFolderPath('Startup') }
+    $path = Join-Path $startup 'Roblox Cloud CLI Update.lnk'
+    if (Test-Path -LiteralPath $path) {
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
+        if ($link.Arguments.StartsWith('"' + (Join-Path $env:RBX_INSTALL_ROOT 'update-rbx.mjs') + '" launch "', [StringComparison]::OrdinalIgnoreCase)) {
+            Remove-Item -LiteralPath $path
+        }
+    }
+}
+$state | ConvertTo-Json -Compress
+`;
+
+export function taskName(root) {
+  return 'RBX CLI Update ' + createHash('sha256').update(resolve(root).toLowerCase()).digest('hex').slice(0, 16);
+}
+
+function taskState(root, repair, startupDir = '') {
+  const powershell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  return JSON.parse(run(powershell, ['-NoProfile', '-NonInteractive', '-Command', schedulerScript], {
+    timeout: 30_000,
+    env: { ...process.env, RBX_TASK_NAME: taskName(root), RBX_TASK_REPAIR: repair ? '1' : '0',
+      RBX_INSTALL_ROOT: root, RBX_INSTALL_NODE: node, RBX_INSTALL_WORKER: join(root, 'scheduled-rbx.mjs'),
+      RBX_STARTUP_DIR: startupDir },
+  }));
+}
+
+async function replaceFile(source, destination) {
+  const bytes = await readFile(source);
+  if (existsSync(destination) && bytes.equals(await readFile(destination))) return;
+  const temp = destination + '.' + process.pid + '.tmp';
+  try {
+    await writeFile(temp, bytes);
+    await rename(temp, destination);
+  } finally {
+    await rm(temp, { force: true });
+  }
+}
+
+async function history(root) {
+  try {
+    const events = JSON.parse(await readFile(join(root, 'update-history.json'), 'utf8'));
+    return Array.isArray(events) ? events.filter(event => event?.at && event.status) : [];
+  } catch { return []; }
+}
+
+async function record(root, event) {
+  await withLock(root, 'history', async () => {
+    const events = await history(root);
+    const path = join(root, 'update-history.json');
+    await writeFile(path + '.tmp', JSON.stringify([{ at: new Date().toISOString(), ...event }, ...events].slice(0, 100)));
+    await rename(path + '.tmp', path);
+  }, 5).catch(() => {}); // Diagnostics must never block activation or recovery.
+}
+
+function message(error) {
+  return String(error.message).split(/\r?\n/)[0].slice(0, 300);
+}
+
+export async function repairUpdates(root, startupDir = '', retries = 0) {
+  return withLock(root, 'maintenance', async () => {
+    try {
+      const release = join(root, 'versions', String(await currentBuild(root)));
+      await replaceFile(join(release, 'rbx-launcher.cjs'), join(root, 'rbx-launcher.cjs'));
+      await replaceFile(join(release, 'install-rbx.mjs'), join(root, 'scheduled-rbx.mjs'));
+      return taskState(root, true, startupDir);
+    } catch (error) {
+      await record(root, { source: 'maintenance', status: 'failed', error: message(error) });
+      throw error;
+    }
+  }, retries);
+}
+
+export async function updateStatus(root) {
+  const events = await history(root);
+  let task;
+  try { task = taskState(root, false); }
+  catch (error) { task = { healthy: false, error: message(error) }; }
+  const checks = events.filter(e => e.source !== 'maintenance');
+  const workerPresent = existsSync(join(root, 'scheduled-rbx.mjs'));
+  return { currentBuild: await currentBuild(root), taskName: taskName(root), ...task,
+    workerPresent, healthy: task.healthy && workerPresent,
+    lastCheck: checks[0] ?? null,
+    lastSuccess: checks.find(e => ['updated', 'up_to_date'].includes(e.status))?.at ?? null,
+    lastFailure: events.find(e => e.status === 'failed') ?? null };
+}
+
+export async function runUpdate(root, source, fetchRelease = fetch, signal) {
+  let result;
+  try {
+    result = await installLatest(root, fetchRelease, signal);
+    if (result) await record(root, { source, ...result });
+    return result;
+  } catch (error) {
+    await record(root, { source, status: 'failed', error: message(error) });
+    throw error;
+  } finally {
+    if (source === 'manual' || result?.status === 'updated') {
+      // Apply the active build's task definition even when this process started on an older build.
+      await maintainActiveBuild(root).catch(() => {}); // Report separately via --status.
+    }
+  }
+}
+
+async function maintainActiveBuild(root) {
+  const path = join(root, 'versions', String(await currentBuild(root)), 'install-rbx.mjs');
+  const updater = await import(pathToFileURL(path).href);
+  const state = await updater.repairUpdates(root, '', 15);
+  if (!state) throw new Error('Update task maintenance is busy.');
+  return state;
 }
 
 async function main() {
@@ -219,25 +354,39 @@ async function main() {
   }
 
   const script = fileURLToPath(import.meta.url);
-  const [mode, shortcut] = process.argv.slice(2);
-  if (mode === 'launch' && shortcut) {
-    startWatcher(script, shortcut);
+  const [mode] = process.argv.slice(2);
+  if (mode === 'scheduled') {
+    await runUpdate(dirname(script), 'scheduled');
     return;
   }
-  if (mode === 'watch' && shortcut) {
-    await watch(dirname(script), shortcut);
+  if (mode === 'repair') {
+    const release = dirname(script);
+    const root = dirname(dirname(release));
+    if (basename(dirname(release)) !== 'versions' || !/^[1-9]\d*$/.test(basename(release))) {
+      throw new Error('Expected an installed release.');
+    }
+    // A legacy updater may still be running its final launch check. Only migrate
+    // once the pointer has committed this exact build.
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const active = await currentBuild(root);
+      if (active === Number(basename(release))) {
+        await repairUpdates(root);
+        return;
+      }
+      if (active > Number(basename(release))) return;
+      await delay(250);
+    }
     return;
   }
   if (mode) throw new Error('Usage: node install-rbx.mjs');
 
   const root = join(process.env.LOCALAPPDATA, 'roblox-cloud-cli-install');
-  await installLatest(root);
-  if (!await currentBuild(root)) throw new Error('Another installation is running. Try again once it finishes.');
+  const result = await installLatest(root);
+  if (!result) throw new Error('Another installation is running. Try again once it finishes.');
+  await record(root, { source: 'installation', ...result });
   const bin = await writeCommand(root);
-  const worker = join(root, 'update-rbx.mjs');
-  await copyFile(script, worker);
-  const startupLink = writeStartupShortcut(root, worker, { bin });
-  startWatcher(worker, startupLink);
+  configurePath(bin);
+  await maintainActiveBuild(root);
   console.log('rbx installed with hourly updates. Open a new terminal and run rbx --version.');
 }
 
