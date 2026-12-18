@@ -13,7 +13,7 @@
 - 🌐 **同步本地化** · 管理 18 种语言的游戏标题和简介，用 DeepSeek 补齐 Studio 原生本地化表，译文随 Place 发布。
 - 🎨 **处理图标与素材** · 上传个人或群组图片素材，查询异步上传结果，下载素材原图和音频。支持开发者产品图标上传和游戏图标倒计时。
 - 🪟 **操作 Windows Studio** · 默认打开 Internal 权限版，也可关闭项目或发布到指定 Place。
-- **后台检测 Studio** · Windows 安装版会自动将符合条件的官方版或 MCP 未连接的项目软关闭并用 Internal 重开。保留 Studio 保存提示。用 `rbx studio list --health` 只读查看状态，详见[检测与恢复](docs/cli-reference.md#studio-后台检测与恢复)。
+- **后台检测 Studio** · Windows 安装版会直接强关符合启动条件的官方 Studio 并用 Internal 重开，启动阶段未保存的修改可能丢失。其他异常会话仍软关闭并保留保存提示。用 `rbx studio list --health` 只读查看状态，详见[检测与恢复](docs/cli-reference.md#studio-后台检测与恢复)。
 
 ## ✨ 亮点
 

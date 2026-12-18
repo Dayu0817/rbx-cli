@@ -20,7 +20,7 @@ export interface GuardIO {
   identify(w: GuardWindow): Promise<string | undefined>;
   prepare(): Promise<string>;
   preflight(w: GuardWindow): Promise<string[]>;
-  close(batch: GuardWindow[]): Promise<number[]>;
+  close(batch: GuardWindow[], forceStartup: Set<number>): Promise<number[]>;
   enable(user: string): Promise<void>;
   launch(executable: string, args: string[]): Promise<number>;
   save(attempts: Attempts): Promise<void>;
@@ -33,7 +33,14 @@ function hash(w: GuardWindow) {
 }
 function identity(w: GuardWindow) { return w.pid + '-' + w.started + '-' + w.generation; }
 
-async function inspect(io: GuardIO, windows: GuardWindow[], selected: GuardWindow[], waitMs: number) {
+function freshOfficial(w: GuardWindow, now: number, listener?: string) {
+  if (w.internal || w.phase !== 'edit' || !w.firstEditAt || !listener || !/^\d+$/.test(listener) || !/^\d+$/.test(w.started)) return false;
+  const start = Number(BigInt(w.started) / 10000n) - 11644473600000;
+  return BigInt(listener) > 0n && BigInt(w.started) >= BigInt(listener) && start <= w.firstEditAt &&
+    w.firstEditAt <= now && now - start <= 20000 && now - w.firstEditAt <= 8000;
+}
+
+async function inspect(io: GuardIO, windows: GuardWindow[], selected: GuardWindow[], waitMs: number, startup = new Set<number>()) {
   const states = new Map<GuardWindow, GuardState>();
   const misses = new Map<GuardWindow, number>();
   const deadline = io.now() + waitMs;
@@ -44,7 +51,8 @@ async function inspect(io: GuardIO, windows: GuardWindow[], selected: GuardWindo
     for (const w of pending) {
       const state = w.phase !== 'edit' ? w.phase : !studios ? 'unverified'
         : await assessWindow(w, windows, studios, id => io.probe(id)).catch(() => 'unverified' as const);
-      states.set(w, state);
+      // A missing MCP entry cannot change the executable identity of a newly opened stock editor.
+      states.set(w, state === 'missing' && startup.has(w.pid) ? 'official' : state);
       misses.set(w, state === 'missing' ? (misses.get(w) ?? 0) + 1 : 0);
     }
     pending = pending.filter(w => ['waiting','missing','unverified'].includes(states.get(w)!));
@@ -53,7 +61,7 @@ async function inspect(io: GuardIO, windows: GuardWindow[], selected: GuardWindo
     interval = Math.min(3000, interval * 2);
   }
   for (const [w,count] of misses) {
-    if (waitMs && count && count < 3) states.set(w, 'waiting');
+    if (waitMs && count && count < 3 && !startup.has(w.pid)) states.set(w, 'waiting');
   }
   return states;
 }
@@ -72,10 +80,11 @@ export async function inspectStudioWindows(io: GuardIO): Promise<GuardReport[]> 
 }
 
 /** Only the single-instance Windows event worker invokes this write path. */
-export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: Attempts, initial?: GuardWindow[]): Promise<GuardReport[]> {
+export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: Attempts, initial?: GuardWindow[], listener?: string): Promise<GuardReport[]> {
   const windows = initial ?? await io.windows();
   const selected = windows.filter(w => ids.includes(0) || ids.includes(w.pid));
-  const states = await inspect(io, windows, selected, 30_000);
+  const startup = new Set(selected.filter(w => !ids.includes(0) && freshOfficial(w, io.now(), listener)).map(w => w.pid));
+  const states = await inspect(io, windows, selected, 30_000, startup);
   const results = new Map<GuardWindow, GuardReport>();
   const candidates = new Map<GuardWindow, string[]>();
   for (const w of selected) {
@@ -113,10 +122,11 @@ export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: 
   const fresh = await io.windows();
   const batch: GuardWindow[] = [];
   const originals = new Map<GuardWindow, GuardWindow>();
-  const checks = await inspect(io, fresh, fresh.filter(n => [...candidates.keys()].some(w => sameWindow(w,n))), 0);
+  const checks = await inspect(io, fresh, fresh.filter(n => [...candidates.keys()].some(w => sameWindow(w,n))), 0, startup);
   for (const w of candidates.keys()) {
     const next = fresh.find(n => sameWindow(w,n));
-    if (!next || checks.get(next) !== states.get(w) || next.account && next.account !== w.account) {
+    if (!next || checks.get(next) !== states.get(w) || next.account && next.account !== w.account ||
+        (startup.has(w.pid) && !freshOfficial(next, io.now(), listener))) {
       results.set(w, report(w, 'changed'));
       continue;
     }
@@ -132,7 +142,7 @@ export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: 
   }
   if (!batch.length) return [...results.values()];
   await io.save(attempts);
-  const exited = await io.close(batch);
+  const exited = await io.close(batch, startup);
   const closed = batch.filter(w => exited.includes(w.pid));
   for (const w of batch) if (!exited.includes(w.pid)) results.set(originals.get(w)!, report(w, 'pending'));
   if (!closed.length) return [...results.values()];

@@ -40,6 +40,7 @@ test('Studio log requires completed open and matching original Edit DM, detects 
   const local = parseGuardLog(row,log(...sequence('1'),end,...sequence('C:/中文 目录/a.rbxlx')));
   assert.equal(local.phase,'edit');
   assert.equal(local.file,'C:\\中文 目录\\a.rbxlx');
+  assert.equal(local.firstEditAt,undefined);
   assert.equal(local.placeId,undefined);
   assert.equal(parseGuardLog(row,log(...sequence('1'),...sequence('2'))).phase,'ambiguous');
   for (const target of ['0','Place1','relative.rbxl','https://example.org/a.rbxl','\\\\server\\game.rbxl']) {
@@ -193,7 +194,7 @@ test('a disconnected replacement stays suppressed after five minutes', async () 
 test('a partial batch restores only the process confirmed to have exited', async () => {
   const m = mock([w(),w(2)]);
   const close = m.io.close;
-  m.io.close = batch => close(batch.slice(0,1));
+  m.io.close = (batch, startup) => close(batch.slice(0,1), startup);
   const result = await m.repair();
   assert.deepEqual(result.map(r => r.state),['healthy','pending']);
   assert.deepEqual(m.events,['prepare','close 1','enable 22','launch Internal 1']);
@@ -220,4 +221,25 @@ test('a late Internal launch is protected by its PID without blocking a manual r
   m.io.windows = async () => [{...w(1,true),pid:102}];
   m.io.close = async () => [];
   assert.equal((await m.repair())[0]?.state,'pending');
+});
+
+test('only a new stock editor event can bypass the missing MCP wait and force close', async () => {
+  const now = Date.parse('2026-01-01T00:00:02Z');
+  const ticks = (ms: number) => String((BigInt(ms) + 11644473600000n) * 10000n);
+  const fresh = {...w(),started:ticks(now-5000)};
+  for (const scenario of ['fresh','scan','old','before-listener','internal','expired','slow-preflight','tested']) {
+    const editor = {...fresh, internal:scenario==='internal'};
+    if (scenario==='old') editor.started = ticks(now-22000);
+    if (scenario==='expired') editor.firstEditAt = now-9000;
+    if (scenario==='tested') delete editor.firstEditAt;
+    const m = mock([editor]);
+    await m.io.sleep(now);
+    m.off.add(1);
+    if (scenario==='slow-preflight') m.io.prepare = async () => { await m.io.sleep(9000); return 'exe'; };
+    const closed: boolean[] = [];
+    m.io.close = async (_, startup) => { closed.push(startup.has(1)); return []; };
+    await repairStudioWindows(m.io,scenario==='scan'?[0]:[1],{},undefined,ticks(now-(scenario==='before-listener'?1:60000)));
+    assert.deepEqual(closed,scenario==='slow-preflight'?[]:[scenario==='fresh'],scenario);
+    if (scenario==='fresh') assert.equal(m.io.now(),now);
+  }
 });

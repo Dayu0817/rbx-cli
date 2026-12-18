@@ -41,7 +41,7 @@ async function main() {
     try {
       await withGuard(new AbortController().signal, save, async io => {
         const initial = await io.windows();
-        const batch = await repairStudioWindows(io, ids, attempts, initial);
+        const batch = await repairStudioWindows(io, ids, attempts, initial, process.env.RBX_GUARD_STARTED);
         for (const r of batch) {
           const w = initial.find(row => row.pid === r.pid);
           if (w?.log && w.size && ['loading','play','unknown'].includes(r.state) && (!w.teamTest || w.file || w.placeId)) {

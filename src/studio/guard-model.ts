@@ -11,6 +11,7 @@ export interface GuardProcess {
 export interface GuardWindow extends GuardProcess {
   size: number;
   generation?: string;
+  firstEditAt?: number;
   placeId?: string;
   file?: string;
   guid?: string;
@@ -40,6 +41,7 @@ export function parseGuardLog(proc: GuardProcess, bytes: Buffer): GuardWindow {
   const w: GuardWindow = { ...proc, size: bytes.length, phase: 'unknown' };
   const active = new Set<string>(), accounts = new Set<string>(), guids = new Set<string>();
   let original = '', current = '', loading = false, solo = false, team = false, unsafe = false;
+  let opens = 0, tested = false;
   for (const line of bytes.toString('utf8').split(/\r?\n/)) {
     const parts = prefix.exec(line);
     if (!parts) continue;
@@ -54,6 +56,7 @@ export function parseGuardLog(proc: GuardProcess, bytes: Buffer): GuardWindow {
       if (user) accounts.add(user);
     } else if (kind === 'FLog::StudioKeyEvents') {
       if (msg.startsWith('open place ')) {
+        opens++;
         if (original || loading) unsafe = true;
         w.generation = line.split(',')[0];
         w.placeId = w.file = undefined;
@@ -62,14 +65,17 @@ export function parseGuardLog(proc: GuardProcess, bytes: Buffer): GuardWindow {
         if (positive.test(target)) w.placeId = target;
         else if (/^[a-z]:[\\/][^:*?"<>|\x00-\x1f]+\.rbxlx?$/i.test(target)) w.file = win32.normalize(target);
       }
-      if (msg === 'start local server/player test') team = true;
+      if (msg === 'start local server/player test') tested = team = true;
       if (msg === 'cleanup test players and servers') team = false;
       if (msg === 'end play test') solo = false;
       if (/^(exit LifecycleManager UserSession|logout)/i.test(msg)) unsafe = true;
     } else if (kind === 'FLog::PlaceSessionTaskRegister') {
-      if (msg.startsWith('Start to process OpenPlaceSuccess tasks')) loading = false;
+      if (msg.startsWith('Start to process OpenPlaceSuccess tasks')) {
+        if (opens === 1 && loading) w.firstEditAt = Date.parse(line.split(',')[0]!);
+        loading = false;
+      }
       if (msg.endsWith('reset in StopPlaySolo')) solo = false;
-    } else if (kind === 'FLog::PlaySoloManager' && msg.includes('StartingPlayTest')) solo = true;
+    } else if (kind === 'FLog::PlaySoloManager' && msg.includes('StartingPlayTest')) tested = solo = true;
     else if (kind === 'FLog::DMListenerBridge') {
       const dm = /gst=StudioGameStateType_(\w+), dmId=(\d+)/.exec(msg);
       if (dm && msg.startsWith('registerDataModel ')) {
@@ -88,6 +94,7 @@ export function parseGuardLog(proc: GuardProcess, bytes: Buffer): GuardWindow {
       }
     }
   }
+  if (opens !== 1 || tested) delete w.firstEditAt;
   if (guids.size === 1) w.guid = [...guids][0];
   if (accounts.size === 1) w.account = [...accounts][0];
   const pathTitle = w.title.replace(/ - Roblox Studio(?:\s*\[Internal\])?$/, '');
