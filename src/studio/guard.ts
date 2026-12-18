@@ -10,7 +10,7 @@ export interface GuardReport {
   previousPid?: number;
   reason?: string;
 }
-export type Attempts = Record<string, { process: string; at: number; replacement?: string; launchedPid?: number }>;
+export type Attempts = Record<string, { process: string; at: number; forceOfficial?: boolean; replacement?: string; launchedPid?: number }>;
 export interface GuardIO {
   windows(): Promise<GuardWindow[]>;
   list(): Promise<GuardStudio[]>;
@@ -20,7 +20,7 @@ export interface GuardIO {
   identify(w: GuardWindow): Promise<string | undefined>;
   prepare(): Promise<string>;
   preflight(w: GuardWindow): Promise<string[]>;
-  close(batch: GuardWindow[], forceStartup: Set<number>): Promise<number[]>;
+  close(batch: GuardWindow[], forceOfficial: Set<number>): Promise<number[]>;
   enable(user: string): Promise<void>;
   launch(executable: string, args: string[]): Promise<number>;
   save(attempts: Attempts): Promise<void>;
@@ -33,14 +33,7 @@ function hash(w: GuardWindow) {
 }
 function identity(w: GuardWindow) { return w.pid + '-' + w.started + '-' + w.generation; }
 
-function freshOfficial(w: GuardWindow, now: number, listener?: string) {
-  if (w.internal || w.phase !== 'edit' || !w.firstEditAt || !listener || !/^\d+$/.test(listener) || !/^\d+$/.test(w.started)) return false;
-  const start = Number(BigInt(w.started) / 10000n) - 11644473600000;
-  return BigInt(listener) > 0n && BigInt(w.started) >= BigInt(listener) && start <= w.firstEditAt &&
-    w.firstEditAt <= now && now - start <= 20000 && now - w.firstEditAt <= 8000;
-}
-
-async function inspect(io: GuardIO, windows: GuardWindow[], selected: GuardWindow[], waitMs: number, startup = new Set<number>()) {
+async function inspect(io: GuardIO, windows: GuardWindow[], selected: GuardWindow[], waitMs: number, official = new Set<number>()) {
   const states = new Map<GuardWindow, GuardState>();
   const misses = new Map<GuardWindow, number>();
   const started = io.now(), deadline = started + waitMs;
@@ -52,16 +45,16 @@ async function inspect(io: GuardIO, windows: GuardWindow[], selected: GuardWindo
       const state = w.phase !== 'edit' ? w.phase : !studios ? 'unverified'
         : await assessWindow(w, windows, studios, id => io.probe(id)).catch(() => 'unverified' as const);
       // The executable already identifies a new stock editor, even before MCP registration.
-      states.set(w, state === 'missing' && startup.has(w.pid) ? 'official' : state);
+      states.set(w, state === 'missing' && official.has(w.pid) ? 'official' : state);
       misses.set(w, state === 'missing' ? (misses.get(w) ?? 0) + 1 : 0);
     }
     pending = pending.filter(w => ['waiting','missing','unverified'].includes(states.get(w)!));
     if (!pending.length || io.now() >= deadline) break;
     await io.sleep(Math.min(interval, deadline - io.now()));
-    interval = Math.min(pending.some(w => startup.has(w.pid)) ? 600 : 3000, interval * 2);
+    interval = Math.min(pending.some(w => official.has(w.pid)) ? 600 : 3000, interval * 2);
   }
   for (const [w,count] of misses) {
-    if (waitMs && count && count < 3 && !startup.has(w.pid)) states.set(w, 'waiting');
+    if (waitMs && count && count < 3 && !official.has(w.pid)) states.set(w, 'waiting');
   }
   return states;
 }
@@ -84,11 +77,11 @@ export async function inspectStudioWindows(io: GuardIO): Promise<GuardReport[]> 
 }
 
 /** Only the single-instance Windows event worker invokes this write path. */
-export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: Attempts, initial?: GuardWindow[], listener?: string): Promise<GuardReport[]> {
+export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: Attempts, initial?: GuardWindow[]): Promise<GuardReport[]> {
   const windows = initial ?? await io.windows();
   const selected = windows.filter(w => ids.includes(0) || ids.includes(w.pid));
-  const startup = new Set(selected.filter(w => !ids.includes(0) && freshOfficial(w, io.now(), listener)).map(w => w.pid));
-  const states = await inspect(io, windows, selected, 30_000, startup);
+  const official = new Set(selected.filter(w => w.phase === 'edit' && !w.internal).map(w => w.pid));
+  const states = await inspect(io, windows, selected, 30_000, official);
   const results = new Map<GuardWindow, GuardReport>();
   const candidates = new Map<GuardWindow, string[]>();
   for (const w of selected) {
@@ -100,7 +93,8 @@ export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: 
       continue;
     }
     if (state !== 'official' && state !== 'missing') continue;
-    if (attempt && (attempt.process === identity(w) || attempt.replacement === identity(w) ||
+    // A legacy soft-close attempt must not suppress the first force-close of a stock editor.
+    if (attempt && ((attempt.process === identity(w) && (w.internal || attempt.forceOfficial)) || attempt.replacement === identity(w) ||
         (!attempt.replacement && attempt.launchedPid === w.pid && w.internal && io.now() - attempt.at < 300_000))) {
       results.set(w, report(w, 'suppressed'));
       continue;
@@ -124,11 +118,10 @@ export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: 
   const fresh = await io.windows();
   const batch: GuardWindow[] = [];
   const originals = new Map<GuardWindow, GuardWindow>();
-  const checks = await inspect(io, fresh, fresh.filter(n => [...candidates.keys()].some(w => sameWindow(w,n))), 0, startup);
+  const checks = await inspect(io, fresh, fresh.filter(n => [...candidates.keys()].some(w => sameWindow(w,n))), 0, official);
   for (const w of candidates.keys()) {
     const next = fresh.find(n => sameWindow(w,n));
-    if (!next || checks.get(next) !== states.get(w) ||
-        (startup.has(w.pid) && !freshOfficial(next, io.now(), listener))) {
+    if (!next || checks.get(next) !== states.get(w)) {
       results.set(w, report(w, 'changed'));
       continue;
     }
@@ -137,11 +130,11 @@ export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: 
     } catch { results.set(w, report(w, 'changed')); continue; }
     batch.push(next);
     originals.set(next, w);
-    attempts[hash(w)] = { process: identity(w), at: io.now() };
+    attempts[hash(w)] = { process: identity(w), at: io.now(), forceOfficial: !w.internal };
   }
   if (!batch.length) return [...results.values()];
   await io.save(attempts);
-  const exited = await io.close(batch, startup);
+  const exited = await io.close(batch, new Set(batch.filter(w => !w.internal).map(w => w.pid)));
   const closed = batch.filter(w => exited.includes(w.pid));
   for (const w of batch) if (!exited.includes(w.pid)) results.set(originals.get(w)!, report(w, 'pending'));
   if (!closed.length) return [...results.values()];

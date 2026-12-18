@@ -97,14 +97,10 @@ static class StudioGuard {
         public string title {get;set;}
         public string log {get;set;}
         public long size {get;set;}
-        public bool forceStartup {get;set;}
-        public long firstEditAt {get;set;}
+        public bool forceOfficial {get;set;}
     }
-    internal static bool StartupTarget(string name, long start, long listener, long editMs, long now) {
-        long edit = (editMs + 11644473600000L) * 10000L;
-        return name.Equals("RobloxStudioBeta", StringComparison.OrdinalIgnoreCase) &&
-            listener > 0 && start >= listener && start <= edit && edit <= now &&
-            now - start <= TimeSpan.FromSeconds(20).Ticks && now - edit <= TimeSpan.FromSeconds(8).Ticks;
+    internal static bool IsOfficial(string name) {
+        return name.Equals("RobloxStudioBeta", StringComparison.OrdinalIgnoreCase);
     }
     static bool SafeToClose(Target t, Process p) {
         if (!Studio(p) || Start(p).ToString() != t.started || p.MainWindowTitle != t.title ||
@@ -126,13 +122,8 @@ static class StudioGuard {
         foreach (var t in targets) try {
             var p = Process.GetProcessById(t.pid);
             if (tests.Contains(t.pid) || !SafeToClose(t,p)) { p.Dispose(); continue; }
-            if (t.forceStartup) {
-                long listener;
-                if (!Int64.TryParse(Environment.GetEnvironmentVariable("RBX_GUARD_STARTED"), out listener) ||
-                    !StartupTarget(p.ProcessName, Start(p), listener, t.firstEditAt, DateTime.UtcNow.ToFileTimeUtc())) {
-                    p.Dispose();
-                    continue;
-                }
+            if (t.forceOfficial) {
+                if (!IsOfficial(p.ProcessName)) { p.Dispose(); continue; }
                 p.Kill();
                 closing.Add(p);
             } else if (p.CloseMainWindow()) closing.Add(p);
@@ -389,7 +380,6 @@ static class StudioGuard {
         }
     }
     static int Listen(string node, bool daemon) {
-        Environment.SetEnvironmentVariable("RBX_GUARD_STARTED", Start(Process.GetCurrentProcess()).ToString());
         string dir = AppDomain.CurrentDomain.BaseDirectory;
         var release = new DirectoryInfo(dir).Parent.Parent;
         string root = release.Parent.Parent.FullName;

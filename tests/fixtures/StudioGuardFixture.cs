@@ -5,14 +5,9 @@ using System.Text;
 static class StudioGuardFixture {
     static void Check(bool ok) { if (!ok) throw new Exception("Studio settings fixture failed"); }
     static void Main(string[] args) {
-        long ms = 1700000000000L, edit = (ms + 11644473600000L) * 10000L;
-        long sec = TimeSpan.TicksPerSecond, listener = edit - 60*sec;
-        const string stock = "RobloxStudioBeta";
-        Check(StudioGuard.StartupTarget(stock, edit-5*sec, listener, ms, edit+sec));
-        Check(!StudioGuard.StartupTarget(stock+"_INTERNAL", edit-5*sec, listener, ms, edit+sec));
-        Check(!StudioGuard.StartupTarget(stock, edit-5*sec, edit, ms, edit+sec));
-        Check(!StudioGuard.StartupTarget(stock, edit-5*sec, listener, ms, edit+9*sec));
-        Check(!StudioGuard.StartupTarget(stock, edit-20*sec, listener, ms, edit+sec));
+        Check(StudioGuard.IsOfficial("RobloxStudioBeta"));
+        Check(!StudioGuard.IsOfficial("RobloxStudioBeta_INTERNAL"));
+        Check(!StudioGuard.IsOfficial("Other"));
         var dir = args[0];
         var path = Path.Combine(dir, "123.json");
         const string off = "{\"mcp-server\":{\"enabled\":false},\"other\":\"测试\"}";

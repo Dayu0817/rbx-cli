@@ -140,8 +140,8 @@ export async function withGuard<T>(signal: AbortSignal, save: (a: Attempts) => P
         }
         return targets.get(w.placeId)!;
       },
-      close: (batch, startup) => native<number[]>('close', batch.map(({pid,started,title,log,size,firstEditAt}) =>
-        ({pid,started,title,log,size,firstEditAt,forceStartup:startup.has(pid)}))),
+      close: (batch, official) => native<number[]>('close', batch.map(({pid,started,title,log,size}) =>
+        ({pid,started,title,log,size,forceOfficial:official.has(pid)}))),
       async enable(user) {
         const change = await settings(user);
         if (change.before !== change.after && !await native<boolean>('enable', change)) throw new Error('Settings conflict');
