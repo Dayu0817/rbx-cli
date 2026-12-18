@@ -17,7 +17,7 @@ test('instructions provides the same offline guidance in Markdown and JSON', () 
     'game.ReplicatedStorage.Vendor', 'game.ServerStorage["项目文档"]["第三方模块"]',
     '缺少的文件夹自动创建', '只读各模块文档目录', '已有模块能满足需求时必须使用',
     '用到时再读相关章节', '文档不足才查源码',
-    '涉及游戏 UI 设计、生成或修改时，执行 `rbx game-ui` 并遵循其指令。',
+    '涉及游戏 UI 设计、生成或修改时，可按需参考 `rbx game-ui` 输出的规范。',
     'rbx game-localization', 'https://github.com/Chrrxs/robloxstudio-mcp',
   ]) {
     assert.ok(plain.includes(rule));

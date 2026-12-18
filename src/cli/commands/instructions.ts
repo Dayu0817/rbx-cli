@@ -17,7 +17,7 @@ const agentInstruction = `# Roblox 开发指引
   - 读完指南后列出本项目模块，只读各模块文档目录。已有模块能满足需求时必须使用，用到时再读相关章节，文档不足才查源码。
 
 其他：
-- 涉及游戏 UI 设计、生成或修改时，执行 \`rbx game-ui\` 并遵循其指令。
+- 涉及游戏 UI 设计、生成或修改时，可按需参考 \`rbx game-ui\` 输出的规范。
 - 涉及 Roblox 工具箱（Toolbox）或素材搜索、预览、上传、下载、授权、导入时，使用 \`rbx asset --help\` 按需了解相关命令。
 - 涉及游戏内本地化或玩家可见文案时，执行 \`rbx game-localization\`，遵循其输出的指令。
 - 安装或更新 \`robloxstudio-mcp\` 时，遵循 https://github.com/Chrrxs/robloxstudio-mcp 的说明。`;
