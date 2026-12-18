@@ -219,6 +219,7 @@ cookieAuth.command('clear').description('Clear the local Cookie and active crede
   const local = store();
   await local.locked(async () => {
     const keyId = await local.managedKeyId();
+    await local.clearCookieUsername();
     await new CredentialStore(local.home, robloxCookieCredential).clear();
     await new CredentialStore(local.home).clear();
     if (keyId) await managedKeySecretStore(local.home, keyId).clear();
@@ -554,7 +555,7 @@ registerDeveloperProducts(program, cloudContext);
 registerSubscriptions(program, cloudContext);
 registerExperiments(program, cloudContext);
 registerInstructions(program);
-registerFeedback(program);
+registerFeedback(program, () => new ManagedCliAuth(store(), { signal: abort.signal }).cookieUsername());
 registerChangelog(program, abort.signal);
 registerLocalizationTable(program, abort.signal);
 

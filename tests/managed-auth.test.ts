@@ -37,6 +37,9 @@ test('Cookie setup creates once, grants missing permissions, and rotates once on
   const fetcher: typeof fetch = async (input, init) => {
     contacts++;
     const url = new URL(String(input));
+    if (url.href === 'https://users.roblox.com/v1/users/authenticated') {
+      return Response.json({ name: 'Tester_1', displayName: 'Nickname' });
+    }
     assert.equal(url.hostname, 'apis.roblox.com');
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     if (url.pathname === '/api-keys/v1/introspect') {
@@ -103,7 +106,15 @@ test('Cookie setup creates once, grants missing permissions, and rotates once on
   // Even a valid environment secret must not be imported as a local credential.
   process.env.ROBLOX_API_KEY = currentSecret;
   const fresh = new ManagedCliAuth(second, options);
+  await second.saveCookieUsername('OldName');
   assert.deepEqual(await fresh.setup('fixture-cookie'), { action: 'rotated', keyId: remoteId });
+  assert.equal(await second.cookieUsername(), 'Tester_1');
+  await second.clearCookieUsername();
+  const beforeLookup = contacts;
+  assert.equal(await fresh.cookieUsername(), 'Tester_1');
+  assert.equal(await second.cookieUsername(), 'Tester_1');
+  assert.equal(await fresh.cookieUsername(), 'Tester_1');
+  assert.equal(contacts, beforeLookup + 1);
   assert.deepEqual(await fresh.setup(), { action: 'reused', keyId: remoteId });
   assert.equal(await new CredentialStore(second.home).get(), 'fixture-rotated-secret');
   assert.equal(creates, 1);
@@ -147,6 +158,7 @@ globalThis.fetch = async (input, init) => {
   const other = managedKeySecretStore(newHome, 'other');
   await other.set('unrelated-secret');
   assert.equal(cli('auth', 'cookie', 'clear').status, 0);
+  assert.equal(await second.cookieUsername(), undefined);
   assert.equal(await second.managedKeyId(), undefined);
   await assert.rejects(new CredentialStore(newHome).getStored(), { code: 'AUTH_REQUIRED' });
   for (const slot of [managedKeySecretStore(newHome, remoteId), new CredentialStore(newHome, robloxCookieCredential)]) {

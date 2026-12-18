@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import type { Command } from 'commander';
 import { AppError } from '../../core/errors.js';
+type ReadUsername = () => Promise<string | undefined>;
 import { emit, clean } from '../output.js';
 
 const channel = '1583419731778469918';
@@ -29,18 +30,25 @@ function secret(name: 'discord' | 'bot') {
 type Message = { id:string; channel_id:string; webhook_id:string; content:string; reactions?: {emoji:{name:string};me:boolean}[] };
 function invalid(): never { throw new AppError('INVALID_RESPONSE','Unexpected Discord response.'); }
 
-export async function feedback(args:string[], all:boolean, version:string, load=secret, send=fetch) {
+export async function feedback(args:string[], all:boolean, version:string, load=secret, send=fetch, readUsername?:ReadUsername) {
   const [action,id] = args;
   const listing = action === 'list';
   const change = action === 'done' || action === 'reopen';
   if (!action?.trim() || args.length !== (change ? 2 : 1) || (change && !validId(id)) || (all && !listing))
     throw new AppError('ARGUMENT_ERROR','Expected a quoted description, list [--all], done <id> or reopen <id>.');
-  const content = '[rbx ' + version + '] ' + action.trim();
+  let content = '[rbx ' + version + '] ' + action.trim();
   if (!listing && !change && (content.length > 2000 || /discord(?:app)?\.com\/api\/.*webhooks|\.ROBLOSECURITY|Bearer\s+\S+|(?:token|password|cookie|api[-_ ]?key)\s*[:=]\s*\S+|[\w-]{23,}\.[\w-]{6}\.[\w-]{25,}/i.test(content)))
     throw new AppError('ARGUMENT_ERROR','Shorten feedback or remove sensitive data.');
   const hook = load('discord');
   const webhookId = /^https:\/\/discord\.com\/api\/webhooks\/(\d+)\/[\w-]+$/.exec(hook)?.[1];
   if (!webhookId) throw new AppError('AUTH_INVALID','Invalid feedback webhook.');
+  if (!listing && !change && readUsername) {
+    const name = await readUsername().catch(() => undefined);
+    if (name) {
+      content = `[rbx ${version}] [@${name}] ${action.trim()}`;
+      if (content.length > 2000) throw new AppError('ARGUMENT_ERROR','Shorten feedback including the username prefix.');
+    }
+  }
   const headers: Record<string,string> = listing || change ? {Authorization:'Bot ' + load('bot')} : {'Content-Type':'application/json'};
   async function request(path:string, method='GET') {
     try {
@@ -90,7 +98,7 @@ export async function feedback(args:string[], all:boolean, version:string, load=
   return [result];
 }
 
-export function registerFeedback(program:Command) {
+export function registerFeedback(program:Command, readUsername?:ReadUsername) {
   program.command('feedback <args...>').description('向 Discord 提交或管理反馈，提交前请查看 rbx feedback --help')
     .option('--all','列出反馈时包含已完成项')
     .addHelpText('after', `
@@ -111,10 +119,10 @@ export function registerFeedback(program:Command) {
 示例
   rbx feedback "单人 Play 时运行 rbx changelog list --place <id>，预期读到当天记录，实际报 STUDIO_NOT_FOUND。同一时间 rbx studio list 能列出该编辑会话。"
 
-请合并重复问题。CLI 自动附加版本号，含前缀最多 2000 个 UTF-16 代码单元。
+请合并重复问题。CLI 自动向 Discord 发送版本号和本地缓存的 Roblox 用户名（配置 Cookie 或 auth refresh 时更新，无缓存时用已保存的 Cookie 补查并缓存，失败时省略用户名），含前缀最多 2000 个 UTF-16 代码单元。
 发送前移除密钥、Cookie、Token、个人信息和项目敏感内容。`)
     .action(async (args:string[], opts:{all?:boolean}) => {
-      const rows = await feedback(args,!!opts.all,program.version() ?? 'dev');
+      const rows = await feedback(args,!!opts.all,program.version() ?? 'dev',secret,fetch,readUsername);
       emit(rows,!!program.opts().json,rows.map(r=>(r.done?'✅ ':'○ ') + r.id + ' ' + clean(r.content)).join('\n') || 'No feedback.');
     });
 }

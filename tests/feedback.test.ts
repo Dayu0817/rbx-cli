@@ -9,7 +9,7 @@ test('feedback help explains reproduction and redaction offline', () => {
   registerFeedback(program);
   assert.match(program.helpInformation(), /rbx feedback --help/);
   program.commands[0]!.outputHelp();
-  for (const phrase of ['最小复现步骤', '预期结果', '实际结果', '关键报错原文', '改进建议', 'Cookie', 'reopen <id>'])
+  for (const phrase of ['最小复现步骤', '预期结果', '实际结果', '关键报错原文', '改进建议', 'Roblox 用户名', 'Cookie', 'reopen <id>'])
     assert.ok(output.includes(phrase), phrase);
 });
 
@@ -54,4 +54,20 @@ test('done/reopen read back and skip duplicate operations',async()=>{
 test('invalid arguments and obvious secrets rejected before credential access', async()=>{
   for(const args of [['done','bad'],['cookie=abc'],['hello','world']])
     await assert.rejects(feedback(args,false,'dev',()=>{throw Error('unexpected load')}),{code:'ARGUMENT_ERROR'});
+});
+
+test('feedback uses Roblox username only and keeps login failures reportable', async () => {
+  let available = true;
+  const readUsername = async () => available ? 'Tester_1' : undefined;
+  const sent:string[] = [];
+  const send:typeof fetch = async (_,init) => {
+    assert.equal(new Headers(init?.headers).has('cookie'), false);
+    sent.push(JSON.parse(String(init?.body)).content);
+    return Response.json(row);
+  };
+  await feedback(['sample'],false,'dev',load,send,readUsername);
+  await assert.rejects(feedback(['x'.repeat(1985)],false,'dev',load,send,readUsername),{code:'ARGUMENT_ERROR'});
+  available = false;
+  await feedback(['sample'],false,'dev',load,send,readUsername);
+  assert.deepEqual(sent,['[rbx dev] [@Tester_1] sample','[rbx dev] sample']);
 });

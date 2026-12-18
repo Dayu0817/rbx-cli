@@ -51,6 +51,17 @@ export class LocalStore {
     return c;
   }
   saveConfig(config: Config): Promise<void> { return this.write('config.json', config); }
+  async cookieUsername(): Promise<string | undefined> {
+    const data = await this.read('cookie-user.json');
+    return data?.schemaVersion === 1 && typeof data.username === 'string' && /^[A-Za-z0-9_]{1,20}$/.test(data.username)
+      ? data.username : undefined;
+  }
+  saveCookieUsername(username: string): Promise<void> {
+    return this.write('cookie-user.json', { schemaVersion: 1, username });
+  }
+  clearCookieUsername(): Promise<void> {
+    return rm(join(this.home, 'cookie-user.json'), { force: true });
+  }
   async managedKeyId(): Promise<string | undefined> {
     const data = await this.read('managed-auth.json');
     if (data === null) return undefined;

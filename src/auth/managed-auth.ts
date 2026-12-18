@@ -45,13 +45,39 @@ export class ManagedCliAuth {
     return new ApiKeyManager(new HttpClient({ ...this.httpOptions, robloxCookie }));
   }
 
+  async cookieUsername(): Promise<string | undefined> {
+    const cached = await this.local.cookieUsername();
+    if (cached) return cached;
+    return this.local.locked(async () => {
+      const existing = await this.local.cookieUsername();
+      if (existing) return existing;
+      const cookie = await new CredentialStore(this.local.home, robloxCookieCredential).get();
+      return this.cacheUsername(cookie);
+    });
+  }
+
+  private async cacheUsername(robloxCookie: string): Promise<string | undefined> {
+    const identity = await new HttpClient({ ...this.httpOptions, robloxCookie, retries: 0, timeoutMs: 5000 })
+      .request<{ name?: unknown }>('https://users.roblox.com/v1/users/authenticated', { cookieAuth: true })
+      .catch(() => undefined);
+    if (typeof identity?.name !== 'string' || !/^[A-Za-z0-9_]{1,20}$/.test(identity.name)) return undefined;
+    await this.local.saveCookieUsername(identity.name);
+    return identity.name;
+  }
+
   /** Called explicitly during setup; routine commands never rotate a credential. */
   async setup(cookie?: string, repairEmptyIpList = false): Promise<{ action: 'created' | 'reused' | 'rotated'; keyId?: string }> {
     return this.local.locked(async () => {
-      const saveCookie = () => cookie === undefined ? undefined : new CredentialStore(this.local.home, robloxCookieCredential).set(cookie);
-      const api = await this.manager(cookie);
+      const credentials = new CredentialStore(this.local.home, robloxCookieCredential);
+      const robloxCookie = cookie ?? await credentials.get();
+      const api = await this.manager(robloxCookie);
       const matches = (await api.list()).filter(key => key.settings.name === managedCliKeyName);
-      await saveCookie();
+      // Invalidate before replacing the Cookie so a failed lookup cannot credit the previous account.
+      if (cookie !== undefined) {
+        await this.local.clearCookieUsername();
+        await credentials.set(cookie);
+      }
+      await this.cacheUsername(robloxCookie);
       if (matches.length > 1) throw new AppError('ARGUMENT_ERROR', 'More than one personal Key is named RBX_CLI. Keep one exact match and rerun rbx auth refresh.');
       let issuedSecret: string | undefined;
       const saveSecret = async (id: string, secret: string) => {

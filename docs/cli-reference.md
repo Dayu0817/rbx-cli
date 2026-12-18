@@ -1096,7 +1096,7 @@ SDK 提供 searchAssets、getAssets、insertAssets、previewAssetRequest。测�
 
 ## Discord 反馈
 
-`rbx feedback "描述"` 向 Discord 发送一条带版本号的反馈。请勿包含凭证、聊天原文或源码。list、done、reopen 为保留命令。发送失败后先核实是否收到，再决定是否重发。
+`rbx feedback "描述"` 向 Discord 发送一条带版本号的反馈，格式为 `[rbx 版本号] [@Username] 描述`。配置 Cookie 或 `auth refresh` 时缓存 Roblox 用户名，清除 Cookie 时删除缓存。提交优先读取缓存，缺失时用已有 Cookie 补查并缓存，失败时省略用户名。含前缀最多 2000 个 UTF-16 代码单元。请勿包含凭证、聊天原文或源码。list、done、reopen 为保留命令。发送失败后先核实是否收到，再决定是否重发。
 
 - `rbx feedback list` 仅显示待处理项，`--all` 包含已完成项。
 - `rbx feedback done <消息ID>` 添加 Bot 的 ✅，`rbx feedback reopen <消息ID>` 仅撤回 Bot 自己的 ✅。手动表情保留且不影响状态。消息 ID 使用十进制字符串。
