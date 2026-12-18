@@ -79,6 +79,8 @@ export type { TranslationJob, TranslationOutcome, TranslationProvider, Usage } f
 export { closeStudio, findStudioExecutable, isInternalTitle, isReadyTitle, listStudioSessions, openStudio, parseStudioProcess, resolveStudioTarget, windowsStudioSystem } from './studio/launch.js';
 export type { CloseOptions, CloseResult, OpenOptions, OpenResult, StudioProcess, StudioSystem, StudioTarget } from './studio/launch.js';
 export { screenshotStudio } from './studio/screenshot.js';
+export { inspectStudioHealth } from './studio/guard-windows.js';
+export type { GuardReport } from './studio/guard.js';
 export type { StudioScreenshotOptions, StudioScreenshotResult } from './studio/screenshot.js';
 export { applyInternalPatch, enableElevatedCapabilities, ensureInternalStudio, inspectInternalPatch, INTERNAL_EXE, internalPathFor, planInternalPatch, STOCK_EXE } from './studio/internal.js';
 export type { EnsureInternalResult, InternalPatchInspection, InternalPatchPlan } from './studio/internal.js';

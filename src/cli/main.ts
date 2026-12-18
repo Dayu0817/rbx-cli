@@ -642,7 +642,16 @@ studio.command('close [games...]').description('Close Studio edit sessions by ga
     const warnings: Warning[] = results.filter(r => r.state === 'pending').map(r => ({ code: 'STUDIO_CLOSE_PENDING', message: 'Window is still open; Studio is probably waiting for a save prompt.', resource: `pid:${r.pid}` }));
     emit({ sessions: results }, json(), results.length ? results.map(r => `${r.pid}\t${r.placeId}\t${r.state === 'closed' ? '已关闭' : '仍在等待（可能有保存提示）'}${r.forced ? '（强制）' : ''}\t${clean(r.title ?? '')}`).join('\n') : '没有打开的 Studio 编辑会话', warnings);
   });
-studio.command('list').description('List open Studio edit sessions with their Place IDs').action(async () => {
+studio.command('list').description('List open Studio edit sessions with their Place IDs')
+  .option('--health', 'Check all Studio windows and official MCP without repairing them')
+  .action(async (options: {health?: boolean}) => {
+  if (options.health) {
+    const { inspectStudioHealth } = await import('../studio/guard-windows.js');
+    const sessions = await inspectStudioHealth(abort.signal);
+    emit({ sessions }, json(), sessions.map(s => [s.pid, s.internal ? 'Internal' : 'Official', s.state,
+      clean(s.placeId ?? s.file ?? '—')].join('\t')).join('\n') || '没有打开的 Studio 窗口');
+    return;
+  }
   const sessions = await listStudioSessions(windowsStudioSystem());
   emit({ sessions }, json(), sessions.length ? sessions.map(s => `${s.pid}\t${s.placeId}\t${s.universeId ?? '—'}\t${clean(s.title ?? '')}`).join('\n') : '没有打开的 Studio 编辑会话');
 });

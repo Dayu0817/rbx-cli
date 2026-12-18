@@ -237,6 +237,29 @@ if ($env:RBX_TASK_REPAIR -eq '1' -and !$state.healthy) {
 if (!$state) { $state = @{ healthy = $false; enabled = $false } }
 if ($state.healthy -and $env:RBX_TASK_REPAIR -eq '1') {
     $startup = if ($env:RBX_STARTUP_DIR) { $env:RBX_STARTUP_DIR } else { [Environment]::GetFolderPath('Startup') }
+    # Only the real per-user install owns the listener. Staging and upgrade tests
+    # must never start a worker against the desktop or create a login shortcut.
+    if (!$env:RBX_STARTUP_DIR -and $env:RBX_INSTALL_ROOT -eq (Join-Path $env:LOCALAPPDATA 'roblox-cloud-cli-install')) {
+        $build = [IO.File]::ReadAllText((Join-Path $env:RBX_INSTALL_ROOT 'current')).Trim()
+        if ($build -notmatch '^[1-9][0-9]*$') { throw 'Invalid guard build' }
+        $guard = Join-Path $env:RBX_INSTALL_ROOT "versions\$build\dist\studio\StudioGuard.exe"
+        if (Test-Path -LiteralPath $guard -PathType Leaf) {
+            $guardArgs = 'watch "' + $env:RBX_INSTALL_NODE + '"'
+            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $startup 'RBX CLI Studio Guard.lnk'))
+            if ($shortcut.TargetPath -ne $guard -or $shortcut.Arguments -cne $guardArgs) {
+                $shortcut.TargetPath = $guard
+                $shortcut.Arguments = $guardArgs
+                $shortcut.WorkingDirectory = Split-Path -Parent $guard
+                $shortcut.Save()
+            }
+            $running = $null
+            if ([Threading.Mutex]::TryOpenExisting(('Local\RBXStudioGuard-' + $build), [ref]$running)) {
+                $running.Dispose()
+            } else {
+                Start-Process -FilePath $guard -ArgumentList $guardArgs -WindowStyle Hidden
+            }
+        }
+    }
     $path = Join-Path $startup 'Roblox Cloud CLI Update.lnk'
     if (Test-Path -LiteralPath $path) {
         $link = (New-Object -ComObject WScript.Shell).CreateShortcut($path)

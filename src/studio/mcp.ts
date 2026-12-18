@@ -27,6 +27,11 @@ export async function withStudioEditSession<T>(
 
 /** Reuse only the transport. The caller serializes requests and each run resolves a fresh Edit target. */
 export async function openStudioConnection(signal: AbortSignal) {
+  const connection = await openStudioGuardConnection(signal);
+  return { dispose: connection.dispose, get closed() { return connection.closed; }, run: connection.run };
+}
+
+export async function openStudioGuardConnection(signal: AbortSignal) {
   if (process.platform !== 'win32') throw new AppError('UNSUPPORTED_PLATFORM', 'Official Studio MCP integration currently supports Windows.');
   const local = process.env.LOCALAPPDATA;
   const launcher = local && join(local, 'Roblox', 'mcp.bat');
@@ -118,5 +123,16 @@ export async function openStudioConnection(signal: AbortSignal) {
     }
     throw new AppError('STUDIO_NOT_FOUND', `No Studio edit session for Place ${placeId}.`);
   }
-  return { dispose, get closed() { return !!closed; }, run: runEdit };
+  async function listStudios() {
+    const list = await tool('list_roblox_studios', {}) as { studios?: import('./guard-model.js').GuardStudio[] };
+    if (!Array.isArray(list?.studios)) throw new AppError('INVALID_RESPONSE', 'Invalid Studio inventory.');
+    return list.studios;
+  }
+  async function inspectStudio(studioId: string) {
+    return await tool('execute_luau', {
+      studio_id: studioId, datamodel_type: 'Edit',
+      code: 'return { place = tostring(game.PlaceId), name = game.Name, edit = game:GetService("RunService"):IsEdit(), user = tostring(game:GetService("StudioService"):GetUserId()) }',
+    }, 5000) as import('./guard-model.js').GuardCheck;
+  }
+  return { dispose, get closed() { return !!closed; }, run: runEdit, listStudios, inspectStudio };
 }

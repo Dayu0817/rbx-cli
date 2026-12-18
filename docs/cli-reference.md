@@ -774,6 +774,7 @@ rbx --json studio patch --inspect     # 只定位 Internal helper 与保护 guar
 rbx --json studio open "Example Test" --timeout 180
 rbx studio open "Example Test" --no-wait  # 启动后立即返回
 rbx studio list                       # 已打开的编辑会话：PID、Place、Universe、窗口标题
+rbx --json studio list --health       # 只读检查所有窗口的版本、项目与官方 MCP
 rbx studio close "Example Test" "Example Preview"   # 软关闭，可一次传多个游戏
 rbx studio close --place "<RootPlaceId>"
 rbx studio close --pid "<EditorPid>" --force  # 强制结束编辑器及其 Team Test 进程，丢弃未保存改动
@@ -788,6 +789,28 @@ rbx studio close --all                # 软关闭全部编辑会话（不可与 
 - 同一 Place 已有官方会话时，`studio open` 会报错并要求先关闭；已有 Internal 会话则只切前台。Internal 身份优先按进程命令行中的 `RobloxStudioBeta_INTERNAL.exe` 判断，不依赖窗口一定出现 `[Internal]` 后缀。
 - 默认等待窗口标题从 `Place1 - Roblox Studio` 占位标题变为实际项目标题（或出现 `[Internal]`）后视为加载完成（`ready: true`），默认超时 120 秒，超时返回 `TIMEOUT`。加载完成不代表 MCP 插件已连接，连接状态以 MCP 为准。补丁失败返回 `STUDIO_PATCH_FAILED`，不会回落到官方 exe。
 - 模块：`src/studio/launch.ts`、`src/studio/internal.ts`；SDK：`resolveStudioTarget`、`openStudio`、`ensureInternalStudio`、`inspectInternalPatch`、`listStudioSessions`、`windowsStudioSystem`。离线测试：`tests/studio.test.ts`、`tests/studio-internal.test.ts`。Studio 更新后的定位链、失败扩匹配与提权验证见 [Internal 补丁维护](studio-internal.md)。
+## Studio 后台检测与恢复
+
+Windows 正式安装版通过当前用户的启动目录注册 `RBX CLI Studio Guard.lnk`。安装或更新时会启动监听器，登录时自动恢复。启动时检查现有窗口，之后只响应窗口显示、标题变化、账号 MCP 开关变化和等待中的项目加载或测试结束事件。空闲时不定时扫描，不保持 MCP 连接。源码构建和隔离升级测试不会注册启动项。
+
+**安装后，已打开的官方版项目也可能自动重开。** 即使官方版已经连通 MCP，目标仍是 Internal。已验证的 Internal 编辑会话保持不动。后台不弹额外确认框，不点击保存或放弃保存，不强制结束进程，不发布项目。
+
+1. 按 PID、进程启动时间和日志占用关系定位当前项目。云端使用 Place ID，本地使用已存在的 `.rbxl` 或 `.rbxlx` 完整路径。官方 MCP 可能只提供文件名，同名无法唯一匹配时跳过。
+2. 每批共用一次短时 MCP 连接，以只读 Luau 检查项目和 Edit 模式。未找到目标时给注册留出约 30 秒并再次核对。组件不可用、返回不完整、权限拒绝、登录账号不明、Play、Team Test、未保存无路径和多个项目身份冲突均不会触发强制操作。云端重开前通过公开接口解析 Universe，无需 API Key。
+3. 关闭前复核目标，逐个请求软关闭，共用 30 秒退出等待时间。取消或仍在等待保存时不重复关窗。只有确认退出的项目才进入恢复。账号依据来自该窗口的 Studio 回读或同一登录 GUID 对应的明确账号记录，不按配置文件修改时间猜测。
+4. 按需修改 `%LOCALAPPDATA%\Roblox\AssistantSettings\<UserId>.json` 中的 `mcp-server.enabled`。替换前比对原文并保留同名 `.guard-backup`，冲突时放弃覆盖。只复用 Internal 准备和启动逻辑，保持 FFlag、MCP 权限和 `UseElevatedCapabilities` 原值。并行重开后在约 90 秒内复核新进程、项目、账号和 Edit 状态。失败后抑制同一会话重试，项目另有 5 分钟防重复间隔。
+
+`rbx --json studio list --health` 返回 `data.sessions`，每项有 `pid`、`internal`、`state` 和可识别的 `placeId` 或 `file`。这是只读快照，退出码 0 表示查询完成。SDK 为 `inspectStudioHealth()`。源码运行请先执行 `npm run build` 和 `.\scripts\windows\build-studio-guard.ps1`，再用 `node dist/cli/main.js studio list --health`。
+
+| 状态 | 含义 |
+| --- | --- |
+| `healthy` | Internal 和官方 MCP 的项目、编辑状态回读成功 |
+| `official` | 官方版，MCP 可用 |
+| `loading`、`waiting`、`missing` | 项目加载中、MCP 信息未齐或当前未找到目标 |
+| `play`、`ambiguous`、`unknown`、`unverified` | 测试中、匹配有歧义、项目无法识别或回读未确认 |
+
+安装目录 `studio-guard/last.json` 保存最近一批处理状态，`attempts.json` 保存防重复记录。后台的 `pending` 表示退出未确认，`reopened` 表示启动后尚未验证成功，`account_unknown` 表示缺少可靠账号证据。没有窗口或设置事件的静默断连可能要等下一次相关事件才发现。日志格式变更、日志大于 32 MiB 或无法建立唯一归属时保留原窗口。
+
 ## Studio 游戏视口截图
 
 ```powershell

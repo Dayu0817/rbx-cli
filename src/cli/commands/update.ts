@@ -52,7 +52,8 @@ export function registerUpdate(program: Command, json: () => boolean, signal: Ab
   const managed = basename(versions) === 'versions' && /^[1-9]\d*$/.test(basename(release));
   const args = process.argv.slice(2);
   const updateCommand = args.filter((arg, i) => args[i - 1] !== '--home' && !arg.startsWith('-'))[0] === 'update';
-  if (process.platform === 'win32' && managed && !updateCommand) {
+  const guardDiagnostic = args.includes('studio') && args.includes('list') && args.includes('--health');
+  if (process.platform === 'win32' && managed && !updateCommand && !guardDiagnostic) {
     try {
       const active = readFileSync(join(root, 'current'), 'utf8').trim();
       // Legacy installers run the final --version probe just before switching current.

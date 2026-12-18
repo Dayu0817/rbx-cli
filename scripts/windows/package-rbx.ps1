@@ -16,6 +16,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $repo $path) -Destination $stage -Recurse
     }
     & (Join-Path $PSScriptRoot 'build-audio.ps1') -OutputDirectory (Join-Path $stage 'dist/audio/viewer')
+    & (Join-Path $PSScriptRoot 'build-studio-guard.ps1') -OutputDirectory (Join-Path $stage 'dist/studio')
     if ($RequireFeedback) {
         $hook = ([string]$env:RBX_FEEDBACK_WEBHOOK).Trim()
         if ($hook -cnotmatch '^https://discord\.com/api/webhooks/[0-9]+/[a-zA-Z0-9_-]+$') {
