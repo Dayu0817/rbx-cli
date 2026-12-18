@@ -8,8 +8,9 @@ test('instructions provides the same offline guidance in Markdown and JSON', () 
   const run = (...args: string[]) => execFileSync(process.execPath, ['dist/cli/main.js', ...args], { encoding: 'utf8' });
   const plain = run('instructions').trim();
   assert.match(plain, /^# Roblox 开发指引/);
+  assert.doesNotMatch(plain, /rbx auth cookie set|rbx auth refresh/);
   for (const rule of [
-    '--help', 'rbx auth cookie set', 'rbx auth refresh', '以 Place ID 确认目标实例', 'rbx studio open --place <id>',
+    '--help', '以 Place ID 确认目标实例', 'rbx studio open --place <id>',
     '每次任务先读取并遵循 game.ServerStorage["项目文档"]["项目指南"]',
     '自动创建所需文件夹和指南', '其他文档按需读取',
     '不将项目上下文写入本地 AGENTS.md',
