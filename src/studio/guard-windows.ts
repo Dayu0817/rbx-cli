@@ -62,7 +62,7 @@ async function knownAccounts(root: string) {
   const known = new Map<string, Set<string>>();
   for (const name of recent) {
     const w = await readLog({ pid: 0, title: '', started: '', internal: false, log: join(logs,name) }, 2 * 1024 * 1024).catch(() => undefined);
-    if (!w?.guid || !w.account || w.phase === 'ambiguous') continue;
+    if (!w?.guid || !w.account || w.accountConflict || w.phase === 'ambiguous') continue;
     const users = known.get(w.guid) ?? new Set<string>();
     users.add(w.account);
     known.set(w.guid, users);
@@ -129,7 +129,6 @@ export async function withGuard<T>(signal: AbortSignal, save: (a: Attempts) => P
         return (await ensureInternalStudio(stock)).executable;
       },
       async preflight(w) {
-        await settings(w.account!);
         if (w.file) {
           if (!(await stat(w.file)).isFile()) throw new Error('Invalid local file');
           return ['--task','EditFile','--localPlaceFile',w.file];

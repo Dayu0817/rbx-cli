@@ -131,7 +131,7 @@ export async function openStudioGuardConnection(signal: AbortSignal) {
   async function inspectStudio(studioId: string) {
     return await tool('execute_luau', {
       studio_id: studioId, datamodel_type: 'Edit',
-      code: 'return { place = tostring(game.PlaceId), name = game.Name, edit = game:GetService("RunService"):IsEdit(), user = tostring(game:GetService("StudioService"):GetUserId()) }',
+      code: 'local ok, user = pcall(function() return game:GetService("StudioService"):GetUserId() end); return { place = tostring(game.PlaceId), name = game.Name, edit = game:GetService("RunService"):IsEdit(), user = ok and tostring(user) or nil }',
     }, 5000) as import('./guard-model.js').GuardCheck;
   }
   return { dispose, get closed() { return !!closed; }, run: runEdit, listStudios, inspectStudio };

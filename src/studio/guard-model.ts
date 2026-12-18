@@ -16,6 +16,7 @@ export interface GuardWindow extends GuardProcess {
   file?: string;
   guid?: string;
   account?: string;
+  accountConflict?: boolean;
   phase: 'unknown' | 'loading' | 'play' | 'edit' | 'ambiguous';
 }
 export interface GuardStudio {
@@ -33,7 +34,7 @@ export interface GuardCheck {
   user?: string;
 }
 export type GuardState = GuardWindow['phase'] | 'waiting' | 'missing' | 'unverified' | 'healthy' | 'official'
-  | 'account_unknown' | 'blocked' | 'pending' | 'reopened' | 'failed' | 'suppressed' | 'changed';
+  | 'blocked' | 'pending' | 'reopened' | 'failed' | 'suppressed' | 'changed';
 
 const prefix = /^\d{4}-\d\d-\d\dT[\d:.]+Z,[\d.]+,[\da-fA-F]+,\d+(?:,\w+)? \[([^\]]+)\] (.*)$/;
 const positive = /^[1-9]\d*$/;
@@ -99,7 +100,8 @@ export function parseGuardLog(proc: GuardProcess, bytes: Buffer): GuardWindow {
   if (accounts.size === 1) w.account = [...accounts][0];
   const pathTitle = w.title.replace(/ - Roblox Studio(?:\s*\[Internal\])?$/, '');
   const titleMismatch = w.file && win32.isAbsolute(pathTitle) && win32.normalize(pathTitle).toLowerCase() !== w.file.toLowerCase();
-  if (unsafe || guids.size > 1 || accounts.size > 1 || titleMismatch) w.phase = 'ambiguous';
+  if (guids.size > 1 || accounts.size > 1) w.accountConflict = true;
+  if (unsafe || titleMismatch) w.phase = 'ambiguous';
   else if (proc.teamTest || solo || team || active.size) w.phase = 'play';
   else if (loading) w.phase = 'loading';
   else if (w.log && (w.file || w.placeId) && original && original === current && / - Roblox Studio(?:\s*\[Internal\])?$/.test(w.title)) w.phase = 'edit';
@@ -111,7 +113,7 @@ export function guardKey(w: GuardWindow) {
 }
 export function sameWindow(a: GuardWindow, b: GuardWindow) {
   return a.pid === b.pid && a.started === b.started && a.log === b.log && a.generation === b.generation &&
-    a.internal === b.internal && a.guid === b.guid && a.title === b.title && guardKey(a) === guardKey(b);
+    a.internal === b.internal && a.title === b.title && guardKey(a) === guardKey(b);
 }
 function filename(path?: string) { return path && win32.basename(path).toLowerCase(); }
 export function matchesStudio(w: GuardWindow, s: GuardStudio) {
@@ -136,7 +138,7 @@ export async function assessWindow(w: GuardWindow, all: GuardWindow[], studios: 
   if (check.edit === false) return 'play';
   if (check.edit !== true || (w.file ? filename(check.name) !== filename(w.file) : check.place !== w.placeId)) return 'unverified';
   if (check.user && positive.test(check.user)) {
-    if (w.account && w.account !== check.user) return 'ambiguous';
+    if (w.account && w.account !== check.user) w.accountConflict = true;
     w.account = check.user;
   }
   return w.internal ? 'healthy' : 'official';

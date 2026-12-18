@@ -51,17 +51,8 @@ async function inspect(io: GuardIO, windows: GuardWindow[], selected: GuardWindo
     for (const w of pending) {
       const state = w.phase !== 'edit' ? w.phase : !studios ? 'unverified'
         : await assessWindow(w, windows, studios, id => io.probe(id)).catch(() => 'unverified' as const);
-      // A missing MCP entry cannot change the executable identity of a newly opened stock editor.
-      // Without an account, let MCP register before falling back to the login history.
-      if (state === 'missing' && startup.has(w.pid) && waitMs && w.guid && !w.account && studios) {
-        for (const other of windows) {
-          if (other === w || other.guid !== w.guid || other.phase !== 'edit' || other.account) continue;
-          await assessWindow(other, windows, studios, id => io.probe(id)).catch(() => undefined);
-        }
-      }
-      const fast = startup.has(w.pid) && (!waitMs || w.account ||
-        (w.guid && windows.some(o => o.guid === w.guid && o.account)) || io.now() - started >= 6000);
-      states.set(w, state === 'missing' && fast ? 'official' : state);
+      // The executable already identifies a new stock editor, even before MCP registration.
+      states.set(w, state === 'missing' && startup.has(w.pid) ? 'official' : state);
       misses.set(w, state === 'missing' ? (misses.get(w) ?? 0) + 1 : 0);
     }
     pending = pending.filter(w => ['waiting','missing','unverified'].includes(states.get(w)!));
@@ -75,11 +66,15 @@ async function inspect(io: GuardIO, windows: GuardWindow[], selected: GuardWindo
   return states;
 }
 
-function accountFor(w: GuardWindow, windows: GuardWindow[]) {
-  if (!w.guid) return w.account;
-  const known = new Set(windows.filter(o => o.guid === w.guid && o.account).map(o => o.account!));
-  if (known.size > 1) throw new Error('Conflicting account evidence');
-  return [...known][0];
+// Account evidence is used only for the optional settings write after confirmed exit.
+async function settingsAccount(io: GuardIO, before: GuardWindow, after: GuardWindow, snapshots: GuardWindow[]) {
+  if (before.guid && after.guid && before.guid !== after.guid) return;
+  const guid = after.guid ?? before.guid;
+  const related = snapshots.filter(w => w === before || w === after || (guid && w.guid === guid));
+  if (related.some(w => w.accountConflict)) return;
+  const users = new Set(related.flatMap(w => w.account ? [w.account] : []));
+  if (users.size) return users.size === 1 ? [...users][0] : undefined;
+  if (guid) return io.identify(after.guid ? after : before).catch(() => undefined);
 }
 
 export async function inspectStudioWindows(io: GuardIO): Promise<GuardReport[]> {
@@ -111,8 +106,6 @@ export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: 
       continue;
     }
     try {
-      w.account = accountFor(w, windows) ?? await io.identify(w);
-      if (!w.account) { results.set(w, report(w, 'account_unknown')); continue; }
       candidates.set(w, await io.preflight(w));
     } catch { results.set(w, report(w, 'blocked', 'preflight')); }
   }
@@ -134,15 +127,12 @@ export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: 
   const checks = await inspect(io, fresh, fresh.filter(n => [...candidates.keys()].some(w => sameWindow(w,n))), 0, startup);
   for (const w of candidates.keys()) {
     const next = fresh.find(n => sameWindow(w,n));
-    if (!next || checks.get(next) !== states.get(w) || next.account && next.account !== w.account ||
+    if (!next || checks.get(next) !== states.get(w) ||
         (startup.has(w.pid) && !freshOfficial(next, io.now(), listener))) {
       results.set(w, report(w, 'changed'));
       continue;
     }
     try {
-      const account = accountFor(next, fresh);
-      if (account && account !== w.account) throw new Error();
-      next.account = w.account;
       if (JSON.stringify(await io.preflight(next)) !== JSON.stringify(candidates.get(w))) throw new Error();
     } catch { results.set(w, report(w, 'changed')); continue; }
     batch.push(next);
@@ -157,8 +147,13 @@ export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: 
   if (!closed.length) return [...results.values()];
 
   const enabled = new Map<string, boolean>();
-  for (const user of new Set(closed.map(w => w.account!))) {
-    enabled.set(user, await io.enable(user).then(() => true, () => false));
+  const settingsIssues = new Map<GuardWindow, string>();
+  const snapshots = [...windows, ...fresh];
+  for (const w of closed) {
+    const user = await settingsAccount(io, originals.get(w)!, w, snapshots);
+    if (!user) { settingsIssues.set(w, 'settings_skipped'); continue; }
+    if (!enabled.has(user)) enabled.set(user, await io.enable(user).then(() => true, () => false));
+    if (!enabled.get(user)) settingsIssues.set(w, 'settings_conflict');
   }
   // Even if a settings writer won a race, restore the user's closed project once.
   const live = await io.windows().catch(() => io.windows()).catch(() => undefined);
@@ -171,9 +166,9 @@ export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: 
     }
     try {
       const pid = await io.launch(exe, candidates.get(old)!);
-      launched.set(old, pid);
+      launched.set(w, pid);
       attempts[hash(old)]!.launchedPid = pid;
-      results.set(old, { ...report(w, 'reopened', enabled.get(w.account!) ? 'verification_pending' : 'settings_conflict'),
+      results.set(old, { ...report(w, 'reopened', settingsIssues.get(w) ?? 'verification_pending'),
         pid, previousPid: w.pid, internal: true });
     } catch { results.set(old, report(w, 'failed', 'launch')); }
   }));
@@ -194,9 +189,9 @@ export async function repairStudioWindows(io: GuardIO, ids: number[], attempts: 
       if (!w) continue;
       const attempt = attempts[hash(old)]!;
       attempt.replacement = identity(w);
-      if (verified.get(w) !== 'healthy' || w.account !== old.account) continue;
-      const issue = enabled.get(old.account!) ? undefined : 'settings_conflict';
-      results.set(old, { ...report(w, 'healthy', issue), previousPid: old.pid });
+      if (verified.get(w) !== 'healthy') continue;
+      const issue = settingsIssues.get(old);
+      results.set(originals.get(old)!, { ...report(w, 'healthy', issue), previousPid: old.pid });
       launched.delete(old);
       delete attempts[hash(old)];
     }

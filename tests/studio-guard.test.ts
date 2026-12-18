@@ -142,7 +142,7 @@ test('loading, incomplete lists and Unavailable never trigger a premature repair
   assert.equal((await m.repair())[0]?.state,'unverified');
   assert.deepEqual(m.events,[]);
 });
-test('preflight, unknown accounts, stale process identity and Play fail closed', async () => {
+test('preflight, stale process identity and Play fail closed', async () => {
   for (const change of [{started:'200'},{phase:'play' as const},{placeId:'2'},{generation:'new'}]) {
     const m = mock([w()]);
     m.io.prepare = async () => {m.io.windows = async () => [{...w(),...change}];return 'exe';};
@@ -151,8 +151,8 @@ test('preflight, unknown accounts, stale process identity and Play fail closed',
   }
   const m = mock([{...w(),account:undefined}]);
   m.off.add(1);
-  assert.equal((await m.repair())[0]?.state,'account_unknown');
-  assert.deepEqual(m.events,[]);
+  assert.equal((await m.repair())[0]?.state,'healthy');
+  assert.deepEqual(m.events,['prepare','close 1','launch Internal 1']);
   const bad = mock([w()]);
   bad.io.preflight = async () => {throw new Error('file removed');};
   assert.equal((await bad.repair())[0]?.state,'blocked');
@@ -177,11 +177,12 @@ test('only the same login GUID can supply a missing user ID and conflicting evid
   assert.ok(m.events.includes('enable 22'));
   const other = mock([a,{...b,guid:'other'}]);
   other.off.add(1);
-  assert.equal((await other.repair([1]))[0]?.state,'account_unknown');
+  assert.equal((await other.repair([1]))[0]?.reason,'settings_skipped');
+  assert.ok(!other.events.includes('enable 22'));
   const conflict = mock([a,b,{...w(3),guid:a.guid,account:'33'}]);
   conflict.off.add(1);
-  assert.equal((await conflict.repair([1]))[0]?.state,'blocked');
-  assert.deepEqual(conflict.events,[]);
+  assert.equal((await conflict.repair([1]))[0]?.state,'healthy');
+  assert.deepEqual(conflict.events,['prepare','close 1','launch Internal 1']);
 });
 test('a disconnected replacement stays suppressed after five minutes', async () => {
   const m = mock([w()]);
@@ -244,7 +245,7 @@ test('only a new stock editor event can bypass the missing MCP wait and force cl
   }
 });
 
-test('a new stock editor waits for MCP registration when logs lack account evidence', async () => {
+test('a new stock editor skips registration delay even without account evidence', async () => {
   const now = Date.parse('2026-01-01T00:00:02Z');
   const ticks = (ms: number) => String((BigInt(ms) + 11644473600000n) * 10000n);
   const m = mock([{...w(),started:ticks(now-5000),account:undefined}]);
@@ -257,10 +258,10 @@ test('a new stock editor waits for MCP registration when logs lack account evide
   };
   const result = await repairStudioWindows(m.io,[1],{},undefined,ticks(now-60000));
   assert.equal(result[0]?.state,'pending');
-  assert.ok(m.io.now()-now < 3000);
+  assert.equal(m.io.now(),now);
 });
 
-test('startup may probe another Edit window only for the same login', async () => {
+test('startup does not probe unrelated windows for a login', async () => {
   const now = Date.parse('2026-01-01T00:00:02Z');
   const ticks = (ms: number) => String((BigInt(ms) + 11644473600000n) * 10000n);
   const m = mock([{...w(),started:ticks(now-5000),account:undefined,guid:'same'},
@@ -273,5 +274,31 @@ test('startup may probe another Edit window only for the same login', async () =
   m.io.close = async () => [];
   const result = await repairStudioWindows(m.io,[1],{},undefined,ticks(now-60000));
   assert.equal(result[0]?.state,'pending');
-  assert.deepEqual(probes,['3']);
+  assert.deepEqual(probes,[]);
+});
+
+test('local files reopen without a user ID or access to login history', async () => {
+  const local = parseGuardLog(row,log(...sequence('C:/example/test.rbxl')));
+  const m = mock([{...local,guid:'login'}]);
+  m.io.identify = async () => { throw new Error('history unavailable'); };
+  m.io.preflight = async target => [target.file!];
+  m.io.list = async () => (await m.io.windows()).filter(n => n.internal)
+    .map(n => ({id:String(n.pid),mode:'Edit',file:n.file}));
+  m.io.probe = async () => ({edit:true,name:'test.rbxl'});
+  m.io.launch = async (_, args) => {
+    assert.deepEqual(args,[local.file]);
+    m.io.windows = async () => [{...local,pid:101,internal:true}];
+    return 101;
+  };
+  const [r] = await m.repair();
+  assert.equal(r?.state,'healthy');
+  assert.equal(r?.reason,'settings_skipped');
+  assert.deepEqual(m.events,['prepare','close 1']);
+});
+
+test('different probe users do not prevent takeover or cause a settings write', async () => {
+  const m = mock([w()]);
+  m.io.probe = async () => ({edit:true,user:'44',place:'1'});
+  assert.equal((await m.repair())[0]?.state,'healthy');
+  assert.deepEqual(m.events,['prepare','close 1','launch Internal 1']);
 });
