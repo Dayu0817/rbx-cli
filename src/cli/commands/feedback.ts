@@ -91,10 +91,32 @@ export async function feedback(args:string[], all:boolean, version:string, load=
 }
 
 export function registerFeedback(program:Command) {
-  program.command('feedback <args...>').description('Send a non-sensitive description to Discord, list, done <id> or reopen <id>')
-    .option('--all','Include completed feedback in list')
+  program.command('feedback <args...>').description('向 Discord 提交或管理反馈，提交前请查看 rbx feedback --help')
+    .option('--all','列出反馈时包含已完成项')
+    .addHelpText('after', `
+用法
+  rbx feedback "<描述>"      将整段描述作为一个参数发送到 Discord
+  rbx feedback list [--all]  默认只列出待处理反馈
+  rbx feedback done <id>     标记完成
+  rbx feedback reopen <id>   重新打开
+
+问题反馈
+  写明触发条件、脱敏后的命令和最小复现步骤，说明预期结果与实际结果。
+  保留错误码和关键报错原文。已知时附上构建编号、相关环境或 Studio 模式。
+  补充已做的排查和对照结果。推测的原因请单独标明，无需为复现而重复写入。
+
+改进建议
+  说明使用场景、遇到的困难和期望行为。
+
+示例
+  rbx feedback "单人 Play 时运行 rbx changelog list --place <id>，预期读到当天记录，实际报 STUDIO_NOT_FOUND。同一时间 rbx studio list 能列出该编辑会话。"
+
+请合并重复问题。CLI 自动附加版本号，含前缀最多 2000 个 UTF-16 代码单元。
+发送前移除密钥、Cookie、Token、个人信息和项目敏感内容。`)
     .action(async (args:string[], opts:{all?:boolean}) => {
       const rows = await feedback(args,!!opts.all,program.version() ?? 'dev');
       emit(rows,!!program.opts().json,rows.map(r=>(r.done?'✅ ':'○ ') + r.id + ' ' + clean(r.content)).join('\n') || 'No feedback.');
     });
 }
+
+

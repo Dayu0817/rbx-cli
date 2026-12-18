@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { feedback } from '../src/cli/commands/feedback.js';
+import { Command } from 'commander';
+import { feedback, registerFeedback } from '../src/cli/commands/feedback.js';
+
+test('feedback help explains reproduction and redaction offline', () => {
+  let output = '';
+  const program = new Command().name('rbx').configureOutput({writeOut: text => { output += text; }});
+  registerFeedback(program);
+  assert.match(program.helpInformation(), /rbx feedback --help/);
+  program.commands[0]!.outputHelp();
+  for (const phrase of ['最小复现步骤', '预期结果', '实际结果', '关键报错原文', '改进建议', 'Cookie', 'reopen <id>'])
+    assert.ok(output.includes(phrase), phrase);
+});
 
 const webhook_id='123456789012345678';
 const row={id:'123456789012345679',channel_id:'1583419731778469918',webhook_id,content:'sample'};
