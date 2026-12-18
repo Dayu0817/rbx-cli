@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$Build,
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$Commit,
-    [Parameter(Mandatory)][string]$OutFile
+    [Parameter(Mandatory)][string]$OutFile,
+    [switch]$RequireFeedback
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,6 +16,13 @@ try {
         Copy-Item -LiteralPath (Join-Path $repo $path) -Destination $stage -Recurse
     }
     & (Join-Path $PSScriptRoot 'build-audio.ps1') -OutputDirectory (Join-Path $stage 'dist/audio/viewer')
+    if ($RequireFeedback) {
+        $hook = ([string]$env:RBX_FEEDBACK_WEBHOOK).Trim()
+        if ($hook -cnotmatch '^https://discord\.com/api/webhooks/[0-9]+/[a-zA-Z0-9_-]+$') {
+            throw 'Missing or invalid release feedback webhook'
+        }
+        [IO.File]::WriteAllText((Join-Path $stage 'dist/cli/commands/feedback-webhook.txt'), $hook)
+    }
     @{ build = $Build; commit = $Commit } | ConvertTo-Json -Compress |
         Set-Content -LiteralPath (Join-Path $stage 'rbx-release.json') -Encoding Ascii
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -Force

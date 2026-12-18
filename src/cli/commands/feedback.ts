@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import type { Command } from 'commander';
 import { AppError } from '../../core/errors.js';
@@ -8,6 +9,14 @@ const messages = 'https://discord.com/api/v10/channels/' + channel + '/messages'
 const validId = (id: unknown): id is string => typeof id === 'string' && /^[1-9]\d{16,19}$/.test(id);
 
 function secret(name: 'discord' | 'bot') {
+  if (name === 'discord') {
+    try {
+      return readFileSync(new URL('./feedback-webhook.txt', import.meta.url), 'utf8').trim();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+        throw new AppError('STORAGE_ERROR', 'Cannot read packaged feedback configuration.');
+    }
+  }
   try {
     const script = "$ErrorActionPreference='Stop'; $env:PSModulePath=Join-Path $PSHOME 'Modules'; $s=Get-Content -Raw -LiteralPath (Join-Path $env:LOCALAPPDATA 'roblox-cloud-cli/feedback/" + name + ".dpapi'); [Console]::Write(([System.Management.Automation.PSCredential]::new('rbx', (ConvertTo-SecureString ($s.Trim())))).GetNetworkCredential().Password)";
     return execFileSync('powershell.exe', ['-NoProfile','-NonInteractive','-Command',script],

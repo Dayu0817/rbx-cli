@@ -1094,10 +1094,11 @@ SDK 提供 searchAssets、getAssets、insertAssets、previewAssetRequest。测�
 
 参考 [群组接口](https://create.roblox.com/docs/cloud/reference/features/groups)、[请求模型](https://groups.roblox.com/docs/json/v1)、[群组权限](https://create.roblox.com/docs/projects/groups)、[单体验协作权限](https://create.roblox.com/docs/projects/configure-games)。
 
-## Discord 反馈（本机配置）
+## Discord 反馈
 
 `rbx feedback "描述"` 向 Discord 发送一条带版本号的反馈。请勿包含凭证、聊天原文或源码。list、done、reopen 为保留命令。发送失败后先核实是否收到，再决定是否重发。
 
 - `rbx feedback list` 仅显示待处理项，`--all` 包含已完成项。
 - `rbx feedback done <消息ID>` 添加 Bot 的 ✅，`rbx feedback reopen <消息ID>` 仅撤回 Bot 自己的 ✅。手动表情保留且不影响状态。消息 ID 使用十进制字符串。
-- 使用 Windows 当前用户的 DPAPI 文件 `%LOCALAPPDATA%/roblox-cloud-cli/feedback/discord.dpapi`，管理命令还需要同目录的 `bot.dpapi`。不要分发凭证。JSON 输出使用全局 `--json`。
+- Windows 正式安装包内置提交地址，发送无需配置。源码运行时从 %LOCALAPPDATA%/roblox-cloud-cli/feedback/discord.dpapi 读取地址。管理命令另需同目录的 bot.dpapi。JSON 输出使用全局 `--json`。
+- 正式发布通过 GitHub Actions Secret `RBX_FEEDBACK_WEBHOOK` 注入公开安装包，地址可被提取、滥用或删除。更换时更新 Secret 并重新发布。Bot Token 只保存在管理端本机。
