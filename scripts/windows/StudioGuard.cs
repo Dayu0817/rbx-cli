@@ -338,6 +338,7 @@ static class StudioGuard {
         }
     }
     // The host owns the toolbox worker's stdin. Closing it drains existing requests.
+    static bool DirectLaunch;
     static void Toolbox(string node, string root, DirectoryInfo release, bool isolated) {
         var worker = Path.Combine(release.FullName, "dist", "assets", "worker.js");
         var local = isolated ? root : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -349,7 +350,7 @@ static class StudioGuard {
             Action<int> report = pid => {
                 try {
                     var tmp = state + "." + host.Id + ".tmp";
-                    File.WriteAllText(tmp, Json.Serialize(new { pid=host.Id, build=release.Name, toolboxPid=pid,
+                    File.WriteAllText(tmp, Json.Serialize(new { pid=host.Id, directLaunch=DirectLaunch, build=release.Name, toolboxPid=pid,
                         startedAt=host.StartTime.ToUniversalTime().ToString("o"), restarts=failures, lastError }));
                     if (File.Exists(state)) File.Replace(tmp, state, null); else File.Move(tmp, state);
                 } catch (IOException) { }
@@ -413,12 +414,33 @@ static class StudioGuard {
         }
         return 0;
     }
+    static void Startup(string phase, string node, int code) {
+        try {
+            var release = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory).Parent.Parent;
+            File.WriteAllText(Path.Combine(release.FullName, "daemon-start.json"), Json.Serialize(new {
+                at=DateTime.UtcNow.ToString("o"), pid=Process.GetCurrentProcess().Id, phase, code,
+                nodePresent=File.Exists(node), workerPresent=File.Exists(Path.Combine(release.FullName, "dist", "assets", "worker.js"))
+            }));
+        } catch { } // Diagnostics must not prevent startup.
+    }
     [STAThread] static int Main(string[] args) {
         try {
             if (args.Length == 1 && args[0] == "snapshot") Snapshot();
             else if (args.Length == 1 && args[0] == "close") CloseBatch();
             else if (args.Length == 1 && args[0] == "enable") Output(Enable());
-            else if (args.Length == 2 && (args[0] == "watch" || args[0] == "daemon")) return Listen(args[1], args[0] == "daemon");
+            else if (args.Length == 2 && args[0] == "watch") return Listen(args[1], false);
+            else if (args.Length == 2 && (args[0] == "daemon" || args[0] == "daemon-direct")) {
+                DirectLaunch = args[0] == "daemon-direct";
+                Startup("entry", args[1], 0);
+                try {
+                    int code = Listen(args[1], true);
+                    Startup("exit", args[1], code);
+                    return code;
+                } catch (Exception e) {
+                    Startup(e.GetType().Name, args[1], e.HResult);
+                    return 1;
+                }
+            }
             else return 2;
             return 0;
         } catch (Exception) { return 1; }

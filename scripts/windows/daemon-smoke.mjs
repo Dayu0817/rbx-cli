@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { promisify } from 'node:util';
+import { execFile, execFileSync } from 'node:child_process';
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -84,12 +85,35 @@ test('isolated Windows daemon starts, recovers and changes build', async () => {
     const next = await ready(recovered.pid);
     assert.equal(next.build,2);
     console.log('Handoff',next);
+    // Make the actual scheduled action fail, then restore the binary before direct recovery.
+    const dir = join(root,'versions','2');
+    const exe = join(dir,'dist','studio','StudioGuard.exe');
+    process.kill(next.pid);
+    await delay(500);
+    await rename(exe,exe+'.held');
+    const repair = promisify(execFile)(process.execPath, ['--input-type=module','-e',
+      "import {repairUpdates} from './scripts/windows/install-rbx.mjs'; await repairUpdates(process.argv[1],process.argv[1],0,true)",root],
+      {windowsHide:true}).catch(error => error);
+    let failed;
+    try {
+      for (let i=0;i<8;i++) {
+        failed = await updateStatus(root);
+        if (failed.daemon?.lastResult === -2147024894) break;
+      }
+    } finally { await rename(exe+'.held',exe); }
+    const result = await repair;
+    if (result instanceof Error) throw result;
+    assert.equal(failed.daemon.lastResult,-2147024894);
+    const direct = await ready(next.pid);
+    assert.equal(direct.directLaunch,true);
+    assert.equal(direct.lastResult,-2147024894);
+    assert.equal(JSON.parse(await readFile(join(dir,'daemon-start.json'),'utf8')).pid,direct.pid);
     await writeFile(join(root,'backup.txt'),'preserved');
     await uninstall(root);
     assert.equal(await readFile(join(root,'backup.txt'),'utf8'),'preserved');
     await assert.rejects(readFile(join(root,'versions','2','daemon.json')), {code:'ENOENT'});
     await delay(1000);
-    for (const pid of [next.pid,next.toolboxPid]) assert.throws(() => process.kill(pid,0));
+    for (const pid of [direct.pid,direct.toolboxPid]) assert.throws(() => process.kill(pid,0));
     const removed = await updateStatus(root);
     assert.equal(removed.daemon,undefined);
     assert.equal(removed.healthy,false);

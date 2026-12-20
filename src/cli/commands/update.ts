@@ -27,6 +27,7 @@ interface UpdateHealth {
     lastResult?: number | null;
     pid: number | null;
     toolboxPid: number | null;
+    directLaunch?: boolean;
     error: string | null;
     lastError: string | null;
   };
@@ -108,6 +109,7 @@ export function registerUpdate(program: Command, json: () => boolean, signal: Ab
             `Build ${health.currentBuild} | ${health.taskName}: ${health.healthy ? 'ready' : 'needs repair'}`,
             daemon && `Daemon: ${daemon.healthy ? 'ready' : 'needs attention'} | build ${daemon.build} | PID ${daemon.pid ?? '-'} | toolbox PID ${daemon.toolboxPid ?? '-'}`,
             daemon && `Daemon task last run: ${daemon.lastRun ?? 'unknown'} | result: ${daemon.lastResult ?? 'unknown'}`,
+            daemon?.directLaunch && 'Daemon started directly after a scheduled launch failure.',
             daemon?.error && clean(daemon.error),
             daemon?.lastError && `Last daemon error: ${clean(daemon.lastError)}`,
             `Update task last run: ${health.lastRun ?? 'unknown'}`,

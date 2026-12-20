@@ -305,6 +305,8 @@ function Get-DaemonHealth {
     }
     $file = Join-Path $release 'daemon.json'
     $until = [DateTime]::UtcNow.AddSeconds(12)
+    $direct = $null
+    $hr = 'none'
     $attempts = 0
     $retryAt = [DateTime]::MinValue
     do {
@@ -323,19 +325,39 @@ function Get-DaemonHealth {
             }
         } catch {}
         if (!$repair -or $ready) { break }
+        # Run() may succeed while Windows later reports ERROR_FILE_NOT_FOUND.
+        if ($direct -and $direct.HasExited -and !$running) {
+            $phase = "host-exit-$($direct.ExitCode)"; break
+        }
+        if (!$running -and !$direct -and $attempts -gt 0 -and $task.State -eq 3 -and
+            ($task.LastTaskResult -eq -2147024894 -or $hr -eq -2147024894) -and [DateTime]::UtcNow -ge $retryAt) {
+            $phase = 'host-file'
+            if (![IO.File]::Exists($hostExe)) { break }
+            $phase = 'node-file'
+            if (![IO.File]::Exists($env:RBX_INSTALL_NODE)) { break }
+            $phase = 'direct-start'
+            try {
+                $direct = Start-Process -FilePath $hostExe -ArgumentList ('daemon-direct "' + $env:RBX_INSTALL_NODE + '"') -WorkingDirectory $release -WindowStyle Hidden -PassThru
+            } catch { $hr = $_.Exception.GetBaseException().HResult; break }
+        }
         # An old instance can still be exiting during a build handoff.
-        if (!$running -and $task.State -eq 3 -and $attempts -lt 2 -and [DateTime]::UtcNow -ge $retryAt) {
+        if (!$direct -and !$running -and $task.State -eq 3 -and $attempts -lt 2 -and [DateTime]::UtcNow -ge $retryAt) {
             $attempts++
             try { $null = $task.Run($null) }
-            catch { $phase = "task-run"; $hr = $_.Exception.HResult; break }
+            catch {
+                $hr = $_.Exception.GetBaseException().HResult
+                $phase = 'task-run'
+                if ($hr -ne -2147024894) { break }
+            }
             $retryAt = [DateTime]::UtcNow.AddSeconds(3)
         }
         Start-Sleep -Milliseconds 200
         $task = Read-DaemonTask
     } while ([DateTime]::UtcNow -lt $until)
     if ($repair -and !$running) {
+        if ($hr -eq 'none' -and $task.LastTaskResult -lt 0) { $hr = $task.LastTaskResult }
         $last = Get-LastRun $task
-        [Console]::Error.WriteLine("Background host failed to start: phase=$phase attempts=$attempts state=$($task.State) result=$($task.LastTaskResult) lastRun=$last hresult=$hr cwd=<install>/versions/$build")
+        [Console]::Error.WriteLine("Background host failed to start: phase=$phase direct=$([bool]$direct) attempts=$attempts state=$($task.State) result=$($task.LastTaskResult) lastRun=$last hresult=$hr cwd=<install>/versions/$build")
         exit 1
     }
     if ($repair -and $running -and !$env:RBX_STARTUP_DIR) {
@@ -347,7 +369,7 @@ function Get-DaemonHealth {
                 $link.Arguments.StartsWith('watch "')) { Remove-Item -LiteralPath $old }
         }
     }
-    return [pscustomobject]@{taskName=$daemonName; lastRun=Get-LastRun $task; lastResult=$task.LastTaskResult; registered=$valid; running=$running; healthy=($valid -and $running -and $ready)
+    return [pscustomobject]@{taskName=$daemonName; lastRun=Get-LastRun $task; lastResult=$task.LastTaskResult; registered=$valid; directLaunch=($running -and $info.directLaunch); running=$running; healthy=($valid -and $running -and $ready)
         build=[int]$build; pid=if($running){$info.pid}else{$null}; startedAt=if($running){$info.startedAt}else{$null};
         toolboxPid=if($ready){$info.toolboxPid}else{$null}; restarts=$info.restarts; lastError=$info.lastError
         error=if(!$valid){'Login task missing or outdated'}elseif(!$running){'Host stopped'}elseif(!$ready){'Toolbox not ready'}else{$null} }
@@ -388,6 +410,21 @@ foreach ($n in $name, $name.Replace('Update','Daemon')) {
     $task.Enabled = $false
     if ($task.State -eq 4 -or $task.GetInstances(0).Count) { $task.Stop(0) }
     $folder.DeleteTask($n,0)
+}
+# A directly started host is outside the scheduler job. Verify identity before stopping it.
+$build = Get-Content -LiteralPath (Join-Path $root 'current') -ErrorAction SilentlyContinue
+if ($build -match '^[1-9][0-9]*$') {
+    $release = Join-Path $root "versions\$build"
+    $file = Join-Path $release 'daemon.json'
+    if ([IO.File]::Exists($file)) {
+        try { $info = [IO.File]::ReadAllText($file) | ConvertFrom-Json } catch { $info = $null }
+        $proc = if ($info.directLaunch -and $info.pid -gt 0) { Get-Process -Id $info.pid -ErrorAction SilentlyContinue }
+        if ($proc -and $proc.Path -eq (Join-Path $release 'dist\studio\StudioGuard.exe') -and
+            $proc.StartTime.ToUniversalTime().ToString('o') -eq $info.startedAt) {
+            $proc.Kill()
+            $null = $proc.WaitForExit(5000)
+        }
+    }
 }
 if ($env:RBX_REAL_INSTALL -eq '1') {
     $bin = Join-Path $root 'bin'

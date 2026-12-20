@@ -20,7 +20,7 @@ node install-rbx.mjs
 打开新终端后运行 `rbx --version`，版本应带 `+build.<编号>`。如果旧终端宿主仍使用原来的 PATH，
 重开终端应用或重新登录 Windows 即可。Cookie、Key 和游戏目录继续使用原来的应用数据目录。
 
-安装完成后后台进程立即启动，无需额外命令或管理员权限。当前用户的 `RBX CLI Daemon <安装路径摘要>` 计划任务在登录时启动，Windows 每分钟尝试恢复已退出的进程，运行中的实例不会重复启动。宿主为 `StudioGuard.exe daemon`，负责 Studio 窗口监听和默认素材工具箱的进程管理。工具箱异常退出后自动重试，间隔逐步增加到 30 秒。普通命令检查两个进程是否存活，完整任务核验结果最多复用 60 秒。升级时自动交接。退出终端不影响宿主，注销后下次登录再启动。倒计时等前台命令的生命周期不变。
+安装完成后后台进程立即启动，无需额外命令或管理员权限。当前用户的 `RBX CLI Daemon <安装路径摘要>` 计划任务在登录时启动，Windows 每分钟尝试恢复已退出的进程，运行中的实例不会重复启动。宿主为 `StudioGuard.exe daemon`，负责 Studio 窗口监听和默认素材工具箱的进程管理。工具箱异常退出后自动重试，间隔逐步增加到 30 秒。普通命令检查两个进程是否存活，完整任务核验结果最多复用 60 秒。升级时自动交接。若计划任务启动返回 0x80070002，维护程序核对宿主和 Node 文件后尝试直接启动一次。直接启动成功时，`update --status` 的 `data.daemon.directLaunch` 为 true，计划任务上次结果仍保留。版本目录的 `daemon-start.json` 记录最近一次宿主入口或退出信息。退出终端不影响宿主，注销后下次登录再启动。倒计时等前台命令的生命周期不变。
 
 卸载 Windows 安装版可运行 `node install-rbx.mjs uninstall`，或 `node "$env:LOCALAPPDATA\roblox-cloud-cli-install\scheduled-rbx.mjs" uninstall`。卸载会停止并移除两项计划任务，移除本安装的 PATH 条目、启动入口和可识别的版本目录。账号凭证、备份和历史记录保留。
 
