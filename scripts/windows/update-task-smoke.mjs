@@ -1,11 +1,54 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFile, mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, writeFile, rm, readFile, readdir, rmdir, symlink } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
-import { repairUpdates, taskName, updateStatus, runUpdate } from './install-rbx.mjs';
+import { ensureSharedDirectories, installLatest, repairUpdates, taskName, updateStatus, runUpdate } from './install-rbx.mjs';
+
+test('new installation and Toolbox directories are visible outside the packaged terminal', async () => {
+  const local = process.env.LOCALAPPDATA;
+  const prefix = 'roblox-cloud-cli-test-' + randomUUID();
+  const names = [prefix + '-install', prefix];
+  try {
+    await ensureSharedDirectories(names);
+    await ensureSharedDirectories(names);
+    for (const name of names) {
+      const path = join(local, name);
+      const expected = join(realpathSync.native(local), name);
+      assert.equal(realpathSync.native(path), expected);
+      const stage = await mkdtemp(join(path, '.stage-'));
+      try { assert.equal(realpathSync.native(stage), join(expected, basename(stage))); }
+      finally { await rmdir(stage); }
+    }
+  } finally {
+    for (const name of names) await rmdir(join(local, name)).catch(e => { if (e.code !== 'ENOENT') throw e; });
+  }
+});
+
+test('private copies stop setup, update and repair before downloads or writes', async () => {
+  const local = process.env.LOCALAPPDATA;
+  const temp = await mkdtemp(join(tmpdir(), 'rbx-private-'));
+  const root = join(temp, 'roblox-cloud-cli-install');
+  const shadow = join(temp, 'LocalCache', 'Local', 'roblox-cloud-cli-install');
+  try {
+    await mkdir(shadow, { recursive: true });
+    await symlink(shadow, root, 'junction');
+    process.env.LOCALAPPDATA = temp;
+    const fetch = () => assert.fail('unexpected download');
+    await assert.rejects(installLatest(root, fetch), /Redirected RBX directory/);
+    await assert.rejects(runUpdate(root, 'manual', fetch), /Redirected RBX directory/);
+    await assert.rejects(repairUpdates(root), /Redirected RBX directory/);
+    await assert.rejects(runUpdate(shadow, 'scheduled', fetch), /private LocalCache/);
+    assert.deepEqual(await readdir(shadow), []);
+  } finally {
+    process.env.LOCALAPPDATA = local;
+    await rm(temp, { recursive: true, force: true });
+  }
+});
 
 test('Windows scheduler repairs an isolated installation and retains diagnostics', async () => {
   const root = await mkdtemp(join(tmpdir(), 'rbx-task-test-'));

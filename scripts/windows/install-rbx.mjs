@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { existsSync, realpathSync } from 'node:fs';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -94,7 +94,85 @@ export async function checkLatest(root, fetchRelease = fetch, signal) {
   return { status: 'up_to_date', currentBuild: installed, latestBuild: release.build };
 }
 
+// Packaged terminals can redirect new LocalAppData directories to their private
+// LocalCache. The scheduler and Toolbox must see the same files as the CLI.
+function createSharedDirectories(names) {
+  const code = names.map(name =>
+    `[void][IO.Directory]::CreateDirectory((Join-Path $env:LOCALAPPDATA '${name}'))`
+  ).join('\n');
+  const encoded = Buffer.from("$ErrorActionPreference='Stop'\n" + code, 'utf16le').toString('base64');
+  const shell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  run(shell, ['-NoProfile', '-NonInteractive', '-Command', String.raw`
+$ErrorActionPreference = 'Stop'
+$service = New-Object -ComObject Schedule.Service
+$service.Connect()
+$folder = $service.GetFolder('\')
+$id = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$name = 'RBX CLI Setup ' + [guid]::NewGuid()
+$d = $service.NewTask(0)
+$d.Principal.UserId = $id
+$d.Principal.LogonType = 3
+$d.Principal.RunLevel = 0
+$d.Settings.DisallowStartIfOnBatteries = $false
+$d.Settings.StopIfGoingOnBatteries = $false
+$d.Settings.ExecutionTimeLimit = 'PT1M'
+$a = $d.Actions.Create(0)
+$a.Path = Join-Path $PSHOME 'powershell.exe'
+$a.Arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand ${encoded}'
+$task = $folder.RegisterTaskDefinition($name, $d, 2, $id, $null, 3)
+try {
+    $instance = $task.Run($null)
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    do {
+        Start-Sleep -Milliseconds 150
+        $task = $folder.GetTask($name)
+        if ($task.State -eq 3 -and $task.LastTaskResult -eq 0) { return }
+        if ($task.State -eq 3 -and $task.LastTaskResult -ne 267011) { break }
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "Shared directory setup failed ($($task.LastTaskResult)). Run the installer from Windows Terminal."
+} finally { $folder.DeleteTask($name, 0) }
+`], { timeout: 30_000 });
+}
+
+export async function ensureSharedDirectories(names) {
+  const local = process.env.LOCALAPPDATA;
+  const physical = realpathSync.native(local);
+  const shared = path => realpathSync.native(path).toLowerCase() === join(physical, basename(path)).toLowerCase();
+  const missing = [];
+  for (const name of names) {
+    if (!/^roblox-cloud-cli[a-z0-9-]*$/.test(name)) throw new Error('Invalid RBX directory name');
+    const path = join(local, name);
+    if (!existsSync(path)) missing.push(name);
+    else if (!shared(path)) {
+      throw new Error(`Redirected RBX directory: ${path} -> ${realpathSync.native(path)}. Back up and reconcile the two locations before installing or upgrading. No files were migrated.`);
+    }
+  }
+  if (!missing.length) return;
+  const probe = await mkdtemp(join(local, 'rbx-path-check-'));
+  let redirected;
+  try { redirected = !shared(probe); } finally { await rmdir(probe); }
+  if (redirected) createSharedDirectories(missing);
+  else for (const name of missing) await mkdir(join(local, name), { recursive: true });
+  for (const name of missing) {
+    const path = join(local, name);
+    if (!existsSync(path) || !shared(path)) throw new Error(`Cannot verify shared RBX directory: ${path}. Run the installer from Windows Terminal.`);
+  }
+}
+
+async function prepareInstall(root) {
+  const local = process.env.LOCALAPPDATA;
+  if (process.platform !== 'win32' || !local) return;
+  const expected = join(local, 'roblox-cloud-cli-install');
+  if (resolve(root).toLowerCase() === expected.toLowerCase()) {
+    await ensureSharedDirectories(['roblox-cloud-cli-install', 'roblox-cloud-cli']);
+  } else if (basename(root).toLowerCase() === 'roblox-cloud-cli-install' &&
+             /[\\/]LocalCache[\\/]Local[\\/]/i.test(root)) {
+    throw new Error('Cannot upgrade a private LocalCache installation. Back up and reconcile it with the standard LocalAppData installation first.');
+  }
+}
+
 export async function installLatest(root, fetchRelease = fetch, signal) {
+  await prepareInstall(root);
   await mkdir(root, { recursive: true });
   return withLock(root, 'install', async () => {
     const release = await latestRelease(fetchRelease, signal);
@@ -505,6 +583,7 @@ function message(error) {
 }
 
 export async function repairUpdates(root, startupDir = '', retries = 0, testDaemon = false) {
+  await prepareInstall(root);
   return withLock(root, 'maintenance', async () => {
     try {
       const release = join(root, 'versions', String(await currentBuild(root)));
@@ -535,6 +614,8 @@ export async function updateStatus(root) {
 }
 
 export async function runUpdate(root, source, fetchRelease = fetch, signal) {
+  // Reject private copies before writing history or invoking legacy maintenance.
+  await prepareInstall(root);
   let result;
   try {
     result = await installLatest(root, fetchRelease, signal);

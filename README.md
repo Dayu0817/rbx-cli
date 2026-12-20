@@ -29,6 +29,8 @@ Windows 用户可以从 [GitHub Releases](https://github.com/Hollower233/rbx-cli
 `rbx --version`，版本号会带 `+build.<编号>`。Windows 计划任务在登录时和每小时检查更新，
 Windows 正式安装版自动启动当前用户的后台进程，登录时恢复 Studio 监听和素材工具箱。普通命令可自动修复缺失的后台进程。用 `rbx update --status` 查看运行状态、版本、PID 和异常。之前使用 `npm link` 的用户可在 [安装说明](docs/cli-reference.md#安装与启动) 查看迁移命令。
 
+通过 Codex 等 Windows 打包应用安装时，安装器会检查目录是否被重定向到应用私有的 `LocalCache`。如果需要，会临时注册当前用户的计划任务，在标准 `%LOCALAPPDATA%` 下创建安装目录和数据目录，随后删除临时任务。若检测到已有的重定向目录，安装或升级会停止。请先备份并核对两处数据，尤其是登录凭证，再从普通 Windows 终端运行安装器。安装器不会自动合并或删除旧副本。
+
 从源码开发，或使用 macOS/Linux 时，在仓库目录运行：
 
 ```sh
