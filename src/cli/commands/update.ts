@@ -23,11 +23,14 @@ interface UpdateHealth {
   daemon?: {
     healthy: boolean;
     build: number;
+    lastRun?: string | null;
+    lastResult?: number | null;
     pid: number | null;
     toolboxPid: number | null;
     error: string | null;
     lastError: string | null;
   };
+  lastRun?: string | null;
   nextRun?: string;
   lastResult?: number;
   lastCheck: { at: string; status: string } | null;
@@ -104,8 +107,10 @@ export function registerUpdate(program: Command, json: () => boolean, signal: Ab
           emit(health, json(), [
             `Build ${health.currentBuild} | ${health.taskName}: ${health.healthy ? 'ready' : 'needs repair'}`,
             daemon && `Daemon: ${daemon.healthy ? 'ready' : 'needs attention'} | build ${daemon.build} | PID ${daemon.pid ?? '-'} | toolbox PID ${daemon.toolboxPid ?? '-'}`,
+            daemon && `Daemon task last run: ${daemon.lastRun ?? 'unknown'} | result: ${daemon.lastResult ?? 'unknown'}`,
             daemon?.error && clean(daemon.error),
             daemon?.lastError && `Last daemon error: ${clean(daemon.lastError)}`,
+            `Update task last run: ${health.lastRun ?? 'unknown'}`,
             `Next scheduled check: ${health.nextRun ?? 'unknown'}`,
             health.lastResult !== undefined && `Windows task result: ${health.lastResult}`,
             `Last check: ${health.lastCheck ? health.lastCheck.at + ' ' + health.lastCheck.status : 'unknown'}`,

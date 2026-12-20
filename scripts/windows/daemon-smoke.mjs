@@ -60,6 +60,20 @@ test('isolated Windows daemon starts, recovers and changes build', async () => {
     assert.notEqual(restarted.toolboxPid,first.toolboxPid);
     assert.equal(restarted.pid,first.pid);
     assert.ok(restarted.lastError);
+    // A stale working directory prevents Windows from launching an otherwise valid task.
+    execFileSync('powershell.exe', ['-NoProfile','-NonInteractive','-Command',`
+      $ErrorActionPreference = 'Stop'
+      foreach ($n in '${name}', '${daemon}') {
+        $a = (Get-ScheduledTask -TaskName $n).Actions[0]
+        $a.WorkingDirectory = Join-Path $a.WorkingDirectory 'missing'
+        Set-ScheduledTask -TaskName $n -Action $a | Out-Null
+      }
+    `], {windowsHide:true});
+    const stale = await updateStatus(root);
+    assert.equal(stale.daemon.registered,false);
+    assert.equal(stale.healthy,false);
+    await repairUpdates(root,root,0,true);
+    assert.equal((await ready()).pid,first.pid);
     process.kill(first.pid);
     await delay(300);
     assert.equal(needsMaintenance(release),true);

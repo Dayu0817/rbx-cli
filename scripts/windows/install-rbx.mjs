@@ -188,6 +188,9 @@ $folder = $service.GetFolder('\')
 $id = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $name = $env:RBX_TASK_NAME
 $arguments = '"' + $env:RBX_INSTALL_WORKER + '" scheduled'
+function Get-LastRun($task) {
+    if ($task -and $task.LastRunTime.Year -gt 1900) { return $task.LastRunTime.ToUniversalTime().ToString('o') }
+}
 function Read-UpdateTask {
     try { $task = $folder.GetTask($name) }
     catch { if ($_.Exception.HResult -eq -2147024894) { return $null }; throw }
@@ -197,7 +200,7 @@ function Read-UpdateTask {
         !$def.Settings.DisallowStartIfOnBatteries -and !$def.Settings.StopIfGoingOnBatteries -and
         $def.Settings.MultipleInstances -eq 2 -and !$def.Settings.WakeToRun -and
         $def.Actions.Count -eq 1 -and $action.Path -eq $env:RBX_INSTALL_NODE -and
-        $action.Arguments -ceq $arguments -and $def.Triggers.Count -eq 2 -and
+        $action.WorkingDirectory -eq $env:RBX_INSTALL_ROOT -and $action.Arguments -ceq $arguments -and $def.Triggers.Count -eq 2 -and
         $def.Principal.LogonType -eq 3 -and $def.Principal.RunLevel -eq 0
     $hourly = $false
     $login = $false
@@ -207,7 +210,7 @@ function Read-UpdateTask {
         if ($trigger.Type -eq 9) { $login = $true }
     }
     [pscustomobject]@{ healthy = ($valid -and $hourly -and $login); enabled = $task.Enabled
-        lastResult = $task.LastTaskResult; nextRun = $task.NextRunTime.ToUniversalTime().ToString('o') }
+        lastRun = Get-LastRun $task; lastResult = $task.LastTaskResult; nextRun = $task.NextRunTime.ToUniversalTime().ToString('o') }
 }
 $state = Read-UpdateTask
 if ($env:RBX_TASK_REPAIR -eq '1' -and !$state.healthy) {
@@ -257,7 +260,7 @@ function Test-DaemonTask($task) {
     $a = $d.Actions.Item(1)
     $t = $d.Triggers.Item(1)
     $timer = $d.Triggers.Item(2)
-    return $d.Actions.Count -eq 1 -and $a.Path -eq $hostExe -and $a.Arguments -ceq $hostArgs -and
+    return $d.Actions.Count -eq 1 -and $a.Path -eq $hostExe -and $a.WorkingDirectory -eq $release -and $a.Arguments -ceq $hostArgs -and
         $d.Principal.LogonType -eq 3 -and $d.Principal.RunLevel -eq 0 -and
         $t.Enabled -and $t.Type -eq 9 -and !$t.EndBoundary -and
         $timer.Enabled -and $timer.Type -eq 1 -and !$timer.EndBoundary -and
@@ -302,13 +305,16 @@ function Get-DaemonHealth {
     }
     $file = Join-Path $release 'daemon.json'
     $until = [DateTime]::UtcNow.AddSeconds(12)
-    $launched = $false
+    $attempts = 0
+    $retryAt = [DateTime]::MinValue
     do {
         $running = $false
         $ready = $false
         $info = $null
+        $phase = "host-state"
         try {
             $info = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+            $phase = "host-identity"
             $proc = Get-Process -Id $info.pid -ErrorAction Stop
             $running = $proc.Path -eq $hostExe -and $proc.StartTime.ToUniversalTime().ToString('o') -eq $info.startedAt
             if ($running -and $info.toolboxPid) {
@@ -316,15 +322,22 @@ function Get-DaemonHealth {
                 $ready = $child.Path -eq $env:RBX_INSTALL_NODE -and $child.StartTime -ge $proc.StartTime
             }
         } catch {}
-        if (!$repair -or $ready -or ($running -and !$launched)) { break }
-        if ($task.State -ne 4 -and !$launched) {
-            $null = $task.Run($null)
-            $launched = $true
+        if (!$repair -or $ready) { break }
+        # An old instance can still be exiting during a build handoff.
+        if (!$running -and $task.State -eq 3 -and $attempts -lt 2 -and [DateTime]::UtcNow -ge $retryAt) {
+            $attempts++
+            try { $null = $task.Run($null) }
+            catch { $phase = "task-run"; $hr = $_.Exception.HResult; break }
+            $retryAt = [DateTime]::UtcNow.AddSeconds(3)
         }
         Start-Sleep -Milliseconds 200
         $task = Read-DaemonTask
     } while ([DateTime]::UtcNow -lt $until)
-    if ($repair -and !$running) { throw 'Background host failed to start' }
+    if ($repair -and !$running) {
+        $last = Get-LastRun $task
+        [Console]::Error.WriteLine("Background host failed to start: phase=$phase attempts=$attempts state=$($task.State) result=$($task.LastTaskResult) lastRun=$last hresult=$hr cwd=<install>/versions/$build")
+        exit 1
+    }
     if ($repair -and $running -and !$env:RBX_STARTUP_DIR) {
         $old = Join-Path ([Environment]::GetFolderPath('Startup')) 'RBX CLI Studio Guard.lnk'
         if (Test-Path -LiteralPath $old) {
@@ -334,7 +347,7 @@ function Get-DaemonHealth {
                 $link.Arguments.StartsWith('watch "')) { Remove-Item -LiteralPath $old }
         }
     }
-    return [pscustomobject]@{taskName=$daemonName; registered=$valid; running=$running; healthy=($valid -and $running -and $ready)
+    return [pscustomobject]@{taskName=$daemonName; lastRun=Get-LastRun $task; lastResult=$task.LastTaskResult; registered=$valid; running=$running; healthy=($valid -and $running -and $ready)
         build=[int]$build; pid=if($running){$info.pid}else{$null}; startedAt=if($running){$info.startedAt}else{$null};
         toolboxPid=if($ready){$info.toolboxPid}else{$null}; restarts=$info.restarts; lastError=$info.lastError
         error=if(!$valid){'Login task missing or outdated'}elseif(!$running){'Host stopped'}elseif(!$ready){'Toolbox not ready'}else{$null} }
